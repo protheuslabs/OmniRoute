@@ -218,6 +218,30 @@ async function evaluatePresentedKeys(
     const status = await getPresentedApiKeyStatus(credential);
     if (status === "system") return reject(401, "AUTH_002", "Invalid API key");
     if (status === "valid") {
+      if (process.env.PROTHEUS_REQUIRE_SCOPED_INFERENCE === "1") {
+        // An empty connection list means unrestricted upstream. Never treat it,
+        // an environment key, or the synthetic keyless connection as a grant.
+        try {
+          const { getApiKeyMetadata } = await import("../../../lib/db/apiKeys");
+          const metadata = await getApiKeyMetadata(credential, { bypassCache: true });
+          const ids = metadata?.allowedConnections;
+          if (
+            !metadata?.isActive ||
+            metadata.id === "env-key" ||
+            !Array.isArray(ids) ||
+            ids.length === 0 ||
+            ids.some((id) => !id || id.trim() !== id || id === "noauth" || id.includes("*"))
+          ) {
+            return reject(
+              403,
+              "AUTH_CONNECTION_SCOPE_REQUIRED",
+              "An explicit connection scope is required"
+            );
+          }
+        } catch {
+          return reject(503, "AUTH_SCOPE_UNAVAILABLE", "Connection authorization is unavailable");
+        }
+      }
       await recordClientApiAuthTouch(ctx, credential, credentials);
       return allow({ kind: "client_api_key", id: maskKeyId(credential) });
     }
@@ -239,6 +263,10 @@ export const clientApiPolicy: RoutePolicy = {
     const allowUrl = !isA2aPath(ctx.classification.normalizedPath);
     const credentials = extractApiKeyCandidates(ctx.request as Request, { allowUrl });
     if (credentials.some(isSystemApiKeySecret)) return reject(401, "AUTH_002", "Invalid API key");
+    const requireScopedKey = process.env.PROTHEUS_REQUIRE_SCOPED_INFERENCE === "1";
+    if (requireScopedKey && credentials.length === 0) {
+      return reject(401, "AUTH_002", "A connection-scoped API key is required");
+    }
     if (credentials.length === 0) {
       // The WS descriptor handshake is a metadata read; the route handler
       // performs the actual wsAuth/dashboard/API-key decision and returns the
@@ -269,7 +297,8 @@ export const clientApiPolicy: RoutePolicy = {
     // signature/audience or IdP outage is final, never allowed to fall back to a
     // secondary static key, and unrelated JWTs may coexist with x-api-key. With it
     // off, Entra claims every Entra-shaped JWT, as before issuer routing.
-    const ssoOutcome = await evaluateSelectedSso(credentials[0]);
+    // SSO identities do not yet carry a verified connection grant here.
+    const ssoOutcome = requireScopedKey ? null : await evaluateSelectedSso(credentials[0]);
     if (ssoOutcome) return ssoOutcome;
 
     const keyOutcome = await evaluatePresentedKeys(ctx, credentials);
@@ -281,7 +310,7 @@ export const clientApiPolicy: RoutePolicy = {
     // "anonymous traffic is allowed", so an invalid key should degrade to
     // anonymous instead of rejecting. We log a warning so the bad key is
     // still observable in the request log.
-    if (canFallbackToAnonymous(ctx)) {
+    if (!requireScopedKey && canFallbackToAnonymous(ctx)) {
       console.warn(
         `[clientApiPolicy] invalid bearer presented to ${printablePath(ctx, credentials)} ` +
           `but REQUIRE_API_KEY=false — falling through to anonymous (key_id=${maskKeyId(credentials[0])})`
