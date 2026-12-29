@@ -354,7 +354,11 @@ function getLegacyDynamicKeyBeforeFirstEqualsFix(): Buffer | null {
 
 /** Check if encryption is enabled. */
 export function isEncryptionEnabled(): boolean {
-  return !!ensureSecretLoaded();
+  const enabled = !!ensureSecretLoaded();
+  if (!enabled && process.env.OMNIROUTE_REQUIRE_ENCRYPTION === "1") {
+    throw new Error("Storage encryption is required but no key is configured.");
+  }
+  return enabled;
 }
 
 /**
@@ -409,8 +413,10 @@ export function looksEncrypted(value: unknown): boolean {
 export function encrypt(plaintext: string | null | undefined): string | null | undefined {
   if (!plaintext || typeof plaintext !== "string") return plaintext;
 
+  const requireEncryption = process.env.OMNIROUTE_REQUIRE_ENCRYPTION === "1";
   const key = getStaticKey();
   if (!key) {
+    if (requireEncryption) throw new Error("Storage encryption is required but no key is configured.");
     console.warn(
       "[Encryption] STORAGE_ENCRYPTION_KEY not set. Storing plaintext (passthrough mode)."
     );
@@ -418,7 +424,12 @@ export function encrypt(plaintext: string | null | undefined): string | null | u
   }
 
   // Already encrypted — don't double-encrypt
-  if (plaintext.startsWith(PREFIX)) return plaintext;
+  if (plaintext.startsWith(PREFIX)) {
+    if (requireEncryption && decrypt(plaintext, { quiet: true }) == null) {
+      throw new Error("Stored credential cannot be authenticated.");
+    }
+    return plaintext;
+  }
 
   try {
     const iv = randomBytes(IV_LENGTH);
@@ -430,6 +441,7 @@ export function encrypt(plaintext: string | null | undefined): string | null | u
 
     return `${PREFIX}${iv.toString("hex")}:${encrypted}:${authTag}`;
   } catch (err: unknown) {
+    if (requireEncryption) throw new Error("Encryption failed; refusing to store plaintext.");
     const message = err instanceof Error ? err.message : String(err);
     console.error(
       `[Encryption] Encryption failed: ${message}. ` +
@@ -615,7 +627,7 @@ export function probeStoredSecrets(db: {
  * to migrate tokens automatically.
  */
 export function encryptConnectionFields<T extends ConnectionFields | null | undefined>(conn: T): T {
-  if (!isEncryptionEnabled()) return conn;
+  if (!isEncryptionEnabled() && process.env.OMNIROUTE_REQUIRE_ENCRYPTION !== "1") return conn;
   if (!conn) return conn;
 
   if (conn.apiKey) conn.apiKey = encrypt(conn.apiKey);

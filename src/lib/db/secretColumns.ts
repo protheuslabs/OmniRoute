@@ -5,12 +5,11 @@
  * Rows written before encryption was on stay readable: a value without the envelope
  * prefix is returned unchanged.
  */
-import { decrypt, encrypt, isEncryptionEnabled } from "./encryption";
+import { decrypt, encrypt } from "./encryption";
 
 /** Value to store: the envelope, or the plaintext when no key is set. Idempotent. */
 export function encryptSecretColumn(value: string | null | undefined): string | null | undefined {
-  if (!value || !isEncryptionEnabled()) return value;
-  return encrypt(value) ?? value;
+  return encrypt(value);
 }
 
 /** Plaintext of a stored value; null when an envelope cannot be decrypted (changed key). */
