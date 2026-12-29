@@ -208,15 +208,25 @@ export function classifyConnectionState(
 
   const now = (options.now ?? Date.now)();
   const checkedAtMs = Date.parse(state.checkedAt);
-  if (!Number.isFinite(checkedAtMs) || now - checkedAtMs > options.maxStateAgeMs)
+  // Invalid clocks, future readings and invalid limits cannot prove freshness.
+  if (
+    !Number.isFinite(now) ||
+    !Number.isFinite(checkedAtMs) ||
+    !Number.isFinite(options.maxStateAgeMs) ||
+    options.maxStateAgeMs < 0 ||
+    checkedAtMs > now ||
+    now - checkedAtMs > options.maxStateAgeMs
+  )
     return "state-unknown";
 
   if (state.status === "EXHAUSTED") return "exhausted";
   if (state.status !== "SAFE") return "state-unknown";
-  if (state.remainingFreeAllowance === null) return "state-unknown";
+  if (state.remainingFreeAllowance === null || !Number.isFinite(state.remainingFreeAllowance))
+    return "state-unknown";
   // A negative threshold would let a negative/garbage reading pass; a caller
   // that genuinely wants "any allowance greater than zero" should pass 0.
-  if (options.minRemainingAllowance < 0) return "state-unknown";
+  if (!Number.isFinite(options.minRemainingAllowance) || options.minRemainingAllowance < 0)
+    return "state-unknown";
   return state.remainingFreeAllowance > options.minRemainingAllowance ? "safe" : "exhausted";
 }
 
@@ -260,6 +270,8 @@ export function classifyStrictZeroCostCandidate(
   options: Pick<StrictZeroCostOptions, "minRemainingAllowance" | "maxStateAgeMs" | "now">
 ): StrictZeroCostVerdict {
   if (!budgetEntry) return { outcome: "not-in-catalog" }; // paid, or genuinely unknown
+  if (budgetEntry.provider !== candidate.provider || budgetEntry.modelId !== candidate.model)
+    return { outcome: "not-in-catalog" };
 
   const isGenuineNoAuthCandidate = candidate.connectionId === SYNTHETIC_NOAUTH_CONNECTION_ID;
   if (allowsNoAuthShortcut(budgetEntry.freeType)) {
@@ -271,7 +283,7 @@ export function classifyStrictZeroCostCandidate(
     // any other freeType, and is excluded there unless hardStopGuaranteed is
     // also set for it (which the curated catalog does not do for keyless
     // entries today, so it will correctly exclude).
-    if (isGenuineNoAuthCandidate)
+    if (isGenuineNoAuthCandidate && !candidate.allowedConnectionIds?.length)
       return { outcome: "safe", safeConnectionIds: [SYNTHETIC_NOAUTH_CONNECTION_ID] };
   }
   if (!grantsFreeAccess(budgetEntry.freeType)) return { outcome: "regime-not-free" };
