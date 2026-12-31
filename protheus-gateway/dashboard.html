@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>OmniRoute usage</title>
+<link rel="stylesheet" href="/dashboard.css">
+<main>
+<h1>OmniRoute usage</h1>
+<p>Operational metadata only. Provider-reported tokens and reserved amounts are labeled separately.</p>
+<form id="login">
+<label>Application credential <input id="key" type="password" autocomplete="off" required></label>
+<label>User access token <input id="token" type="password" autocomplete="off" required></label>
+<button>Connect</button><button type="button" id="disconnect">Disconnect</button>
+</form>
+<section id="controls" hidden>
+<label>Scope <select id="scope"><option value="usage">My usage</option><option value="admin/usage">Administration</option></select></label>
+<label>Period <select id="period">
+<option value="hour">Current hour</option><option value="rolling60">Rolling 60 minutes</option>
+<option value="today" selected>Today</option><option value="rolling24">Rolling 24 hours</option>
+<option value="week">Current week</option><option value="rolling7">Rolling seven days</option>
+<option value="month">Current month</option><option value="rolling30">Rolling 30 days</option>
+<option value="lifetime">Lifetime</option><option value="custom">Custom</option>
+</select></label>
+<label>Timezone <input id="zone" value="UTC"></label>
+<label>From <input id="from" type="datetime-local"></label><label>To <input id="to" type="datetime-local"></label>
+<button id="refresh">Refresh</button><button id="export">Export CSV</button>
+<label>Search <input id="search"></label>
+<label>Sort <select id="sort"><option value="created">Date</option><option value="charged">Tokens</option><option value="user_id">User</option><option value="provider">Provider</option></select></label>
+</section>
+<p id="status" role="status"></p><section id="summary"></section><section id="chart"></section>
+<div class="table"><table><thead><tr><th>Date</th><th>User</th><th>App</th><th>Provider</th><th>Model</th><th>Tokens</th><th>Source</th><th>Outcome</th><th>Latency</th></tr></thead><tbody id="rows"></tbody></table></div>
+<script src="/dashboard.js" defer></script>
+</main></html>
