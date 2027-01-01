@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 
-const { PROTHEUS_OMNIROUTE_IMAGE: image, PROTHEUS_OMNIROUTE_ENV_FILE: envFile,
-  PROTHEUS_GATEWAY_CONFIG_PATH: configFile } = process.env;
+const image = process.env.PROTHEUS_OMNIROUTE_IMAGE;
+const envFile = process.env.PROTHEUS_OMNIROUTE_ENV_FILE;
+const configFile = process.env.PROTHEUS_GATEWAY_CONFIG_PATH;
 if (!image || !/^[\w./:-]+@sha256:[a-f0-9]{64}$/.test(image)) throw new Error('A verified image digest is required');
 if (!envFile || !configFile) throw new Error('Private configuration paths are required');
 const config = JSON.parse(readFileSync(configFile, 'utf8'));

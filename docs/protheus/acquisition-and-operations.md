@@ -15,7 +15,7 @@ Keep the MIT license and upstream notices. Fetch upstream, inspect the commit ra
 | Portkey Gateway | MIT, Hono gateway, provider and retry code; gateway tests previously failed | Reference for portable gateway patterns. Avoid a second engine. |
 | LiteLLM | Broad Python proxy, separately licensed enterprise code; toolchain blocked install | Reference only. Do not import enterprise material. |
 | Free Tier Router | MIT, narrow provider set, 77 tests passed in prior review | Reference for simple routing. |
-| [Cloudflare LLM Gateway](https://github.com/leeguooooo/cloudflare-llm-gateway) | MIT at `8d5b038`; source review of `src/keypool.ts`, `src/auth.ts`, `src/oidc.ts`, `schema.sql` | Useful cooldown classification and Worker/D1 patterns. Admin key pool is shared, not private provider ownership. Schema stores keys directly. No code acquired. |
+| [Cloudflare LLM Gateway](https://github.com/leeguooooo/cloudflare-llm-gateway) | MIT at `8d5b038`; source review of key pooling, authentication, OIDC and schema | Useful cooldown classification and Worker/D1 patterns. Admin key pool is shared, not private provider ownership. Schema stores keys directly. No code acquired. |
 | Requested quota router and resource list | GitHub returned 404 for both requested URLs | Unavailable for review. |
 | [smart-llm-gateway](https://github.com/MyGitmyth/smart-llm-gateway), [quotamux](https://github.com/tomcatzh/quotamux) | Repository discovery only | Further review possible. No code or dependencies acquired. |
 
