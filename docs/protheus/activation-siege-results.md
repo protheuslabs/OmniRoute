@@ -5,7 +5,7 @@
 A private local path ran real inference through the pinned upstream OmniRoute
 image, the Protheus gateway, and Runium's server integration, using the
 existing local Ollama model. Identity in the integration test was synthetic.
-The modified fork's Next.js build is still unverified. No hosted provider,
+The modified fork's release build and local inference also passed. No hosted provider,
 paid inference, public dashboard or production shared inference was enabled.
 
 The gateway test fixture deliberately attests local bounds for testing. Those
@@ -15,7 +15,7 @@ local path proves connectivity and accounting, not production quota safety.
 ## Evidence
 
 - [Runtime evaluation](runtime-evaluation.md) records image digest, architecture,
-  startup and direct streamed inference, and the fork build limitation.
+  startup and direct streamed inference, plus the successful fork build and inference.
 - [Provider inventory](local-provider-inventory.md) records the local model
   and disabled cloud candidates.
 - `node --test tests/protheus/gateway.test.mjs` passed 12 tests on Node 24.
@@ -38,13 +38,13 @@ local path proves connectivity and accounting, not production quota safety.
 
 | Gate | State | Evidence or remaining requirement |
 | --- | --- | --- |
-| G1 Runtime | Passed locally | Pinned upstream image healthy; modified fork build unverified. |
-| G2 Live inference | Passed locally | Actual local Ollama output and provider-reported usage through OmniRoute. |
-| G3 Gateway | Passed locally with test identity | Real inference through private gateway; identity service was simulated. |
+| G1 Runtime | Passed locally | Pinned upstream image and built fork both returned healthy responses. |
+| G2 Live inference | Passed locally | Actual local Ollama output and provider-reported usage through the built fork and pinned image. |
+| G3 Gateway | Passed locally with test identity | Real inference through the built fork and private gateway; identity service was simulated. |
 | G4 Accounting | Partial | Per-attempt usage and isolation tested; live identity and billing reconciliation unverified. |
 | G5 Quotas | Partial | Concurrent reservations and fail-closed tests pass. Verify hard upstream input/output bounds and provider pinning independently before release. |
-| G6 Runium | Partial | Real inference through Runium server endpoint with synthetic identity. Real signed-in browser flow remains to be verified. |
-| G7 Dogfood | Unverified | No verified full expense-tracker creation and iteration through the signed-in UI yet. |
+| G6 Runium | Partial | Real inference through Runium server and built fork with synthetic identity. Browser Vibe proposals were applied with synthetic sign-in against the pinned image; real account verification remains open. |
+| G7 Dogfood | Unverified | A generated tracker was applied in Vibe Code with synthetic sign-in. Legacy localStorage failed in the sandbox; tracker persistence and a successful follow-up remain unverified. |
 | G8 Security | Partial | Independent code review found and reproduced issues; deployment and provider security acceptance remains open. |
 | G9 Production | Blocked | No approved private hosting, verified deployment, monitoring or rollback exercise. |
 | G10 Activation | Blocked | Explicit owner approval for limited production activation is required. |

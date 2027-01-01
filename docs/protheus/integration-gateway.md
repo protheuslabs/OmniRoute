@@ -2,7 +2,7 @@
 
 ## Status
 
-This is a private evaluation implementation. No provider, hosting, or public inference has been activated. The existing OmniRoute fork remains the inference engine. The gateway is a separate Node 24 process with its own SQLite ledger. Runium is one application client. Other clients can use the same gateway with their own application key and a session from the configured identity service, or a separately issued service identity.
+This is a private evaluation implementation. Local Ollama inference has been verified in an isolated test. No hosted provider, hosting, or public inference has been activated. The existing OmniRoute fork remains the inference engine. The gateway is a separate Node 24 process with its own SQLite ledger. Runium is one application client. Other clients can use the same gateway with their own application key and a session from the configured identity service, or a separately issued service identity.
 
 The default route list is empty. An operator's approval flags are **attestations**, not proof of upstream billing enforcement. Do not enable a route until the private OmniRoute deployment has independently verified dispatch-time free-only enforcement, scoped credentials, provider terms and logging. The upstream guard and catalog checks alone do not provide that guarantee. No paid fallback is implemented.
 
@@ -58,7 +58,7 @@ Policies for user, app, provider, model, key and platform must all define concur
 | Z.AI | [Pricing](https://docs.z.ai/guides/overview/pricing) | Paid token pricing exists. A limited-time free label does not establish zero-cost production access. Disabled. |
 | FreeAI | [Runium authorization investigation](https://github.com/jakerslam/Runium/blob/main/docs/quality/built-in-free-ai.md) | Inquiry remains unresolved. No route enabled. |
 
-No provider was tested with authenticated live credentials. No subscription pooling or unofficial account adapters are authorized. User-owned paid credits and platform-managed paid inference remain outside this release.
+Local Ollama was tested through the built fork and private gateway with synthetic identity; no hosted provider was tested with authenticated live credentials. No subscription pooling or unofficial account adapters are authorized. User-owned paid credits and platform-managed paid inference remain outside this release.
 
 ## Capacity assumptions
 
@@ -76,6 +76,6 @@ The default platform concurrency cap is five, so excess simultaneous requests ar
 
 ## Verification and release gates
 
-Run `node --test tests/protheus/gateway.test.mjs` with Node 24. Tests use simulated identity and inference, isolated SQLite files, and cover reservations, duplicate requests, revocation, user isolation, admin access, fallback and calendar/rolling boundaries. [Dashboard screenshot](evidence/admin-fixture.png) uses synthetic data from `tests/protheus/dashboard-fixture.mjs`. No live inference or provider quality was measured. The existing coding benchmark fixtures remain available for authorized live evaluation.
+Run `node --test tests/protheus/gateway.test.mjs` with Node 24. Tests use simulated identity and inference, isolated SQLite files, and cover reservations, duplicate requests, revocation, user isolation, admin access, fallback and calendar/rolling boundaries. [Dashboard screenshot](evidence/admin-fixture.png) uses synthetic data from `tests/protheus/dashboard-fixture.mjs`. These unit tests do not measure live inference or provider quality. See [activation evidence](activation-siege-results.md) for the separate local inference check. The existing coding benchmark fixtures remain available for authorized live evaluation.
 
-Before release, the owner must verify provider terms and configured quotas, establish a zero-cost dispatch guarantee, provision approved private hosting and secrets, review upstream content retention and credential ownership, run real coding benchmarks through Runium, test interruption and concurrent accounts against the deployed service, and obtain independent security review. The upstream build remains unverified. Retention, deletion, full administrative analytics and provider quota reconciliation require further work. No release is approved by this document.
+Before release, the owner must verify provider terms and configured quotas, establish a zero-cost dispatch guarantee, provision approved private hosting and secrets, review upstream content retention and credential ownership, run real coding benchmarks through Runium, test interruption and concurrent accounts against the deployed service, and obtain independent security review. The fork release build and local inference passed; production deployment remains unverified. Retention, deletion, full administrative analytics and provider quota reconciliation require further work. No release is approved by this document.

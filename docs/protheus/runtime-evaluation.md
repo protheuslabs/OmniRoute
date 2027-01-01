@@ -46,8 +46,28 @@ without the provider prefix. This was local inference, with no paid route.
 The host has 11 CPU cores and 18 GiB RAM. Prior fork builds on Node 24
 passed all 33 native dependency checks but did not finish Next.js compilation
 within the observed windows, including a 180-second Webpack watchdog.
-No successful modified-fork production artifact was established. The
-headless routing code lives in `open-sse`, but no supported independent
+The modified fork subsequently completed `npm run build:release` on Node
+24.22.1 with webpack, `OMNIROUTE_BUILD_MEMORY_MB=6144`,
+`NODE_OPTIONS=--max-old-space-size=6144` and
+`OMNIROUTE_USE_TURBOPACK=0`. Build SHA `38873d7e` took 340 seconds;
+the observed process-tree RSS peaked near 6.3 GiB and available disk fell
+to about 2.3 GiB. The earlier 10 GiB heap attempt stopped at the disk
+guard after 161 seconds. The release artifact started on loopback with
+isolated data and returned HTTP 200 from /api/health. The fork then served
+real local Ollama inference directly and through the private gateway with
+reported usage. Run the opt-in check after building with
+
+```sh
+PROTHEUS_TEST_LOCAL_INFERENCE=1 python3 tests/protheus/fork-local-inference-smoke.py
+```
+
+The test uses random local dashboard credentials, a temporary data directory,
+the installed `qwen3.5:4b` model and synthetic gateway identities. It stops
+both processes and removes temporary data afterward. The gateway fixture
+attestations do not verify production hard bounds. A separate Runium server
+check against this fork returned READY with 373 input and 1 output tokens.
+
+The headless routing code lives in `open-sse`, but no supported independent
 headless server was established in this evaluation. The upstream image
 provides the verified runtime while the separate private gateway provides
 identity and accounting. Neither a fork build nor public deployment is
