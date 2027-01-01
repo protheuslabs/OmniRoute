@@ -51,6 +51,7 @@ export function createGateway(config, dependencies = {}) {
   };
   const eligible = r => r && r.approved === true && r.freeOnlyEnforced === true && r.streaming === true &&
     r.providerPinned === true && r.inputLimitEnforced === true &&
+    (r.reasoningEffort === undefined || r.reasoningEffort === 'none') &&
     Number.isSafeInteger(r.maxInputTokens) && r.maxInputTokens > 0 &&
     Number.isSafeInteger(r.verifiedUntil) && r.verifiedUntil > Date.now() &&
     Number.isSafeInteger(r.contextTokens) && r.contextTokens > 0 &&
@@ -120,7 +121,7 @@ export function createGateway(config, dependencies = {}) {
           upstreamResponse = await fetcher(upstream + '/v1/chat/completions', {
             method:'POST', redirect:'error', signal:controller.signal,
             headers:{'content-type':'application/json',authorization:'Bearer '+config.upstreamKey},
-            body:JSON.stringify({model:route.model,messages:b.messages,max_tokens:max,stream:true,stream_options:{include_usage:true}})
+            body:JSON.stringify({model:route.model,messages:b.messages,max_tokens:max,stream:true,stream_options:{include_usage:true},...(route.reasoningEffort === 'none' ? {reasoning_effort:'none'} : {})})
           });
         } catch (error) {
           if (controller.signal.aborted || index === candidates.length-1) throw error;
@@ -144,6 +145,12 @@ export function createGateway(config, dependencies = {}) {
         if (data === '[DONE]') { doneFrame = true; return; }
         if (!data) return;
         const parsed = JSON.parse(data);
+        // OmniRoute emits empty synthetic heartbeat chunks while providers
+        // generate. Never treat these as model verification or forward them.
+        if (parsed && parsed.object === 'chat.completion.chunk' &&
+            (parsed.model === '' || parsed.model === 'keepalive') &&
+            Array.isArray(parsed.choices) && parsed.choices.length === 0 &&
+            Object.keys(parsed).every(k => ['id','object','created','model','choices'].includes(k))) return;
         if (parsed.choices?.some(c => c.delta?.content) && firstToken === undefined) firstToken = Date.now()-start;
         if (!modelVerified && typeof parsed.model !== 'string') throw fail(502,'missing_routed_model');
         if (typeof parsed.model === 'string') {

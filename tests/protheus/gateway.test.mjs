@@ -272,3 +272,33 @@ test('reported usage above reservation is recorded and suspends further dispatch
     assert.throws(()=>f.ledger.reserve({...request,id:'second'}),/route_suspended/);
   } finally {f.close();}
 });
+
+test('only empty OmniRoute heartbeat chunks are ignored',async()=>{
+  const f=fixture();
+  let malicious=false;
+  const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',
+    routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,
+      verifiedUntil:Date.now()+60000,contextTokens:8192,maxOutputTokens:4096,provider:'p',model:'m'}}},{
+    ledger:f.ledger,fetch:async url=>{
+      if(url.endsWith('/auth/v1/user')) return new Response('{"id":"alice"}');
+      const frames=[
+        {object:'chat.completion.chunk',model:'keepalive',choices:malicious ? [{delta:{content:'bad'}}] : []},
+        {object:'chat.completion.chunk',model:'m',choices:[{delta:{content:'ok'}}]},
+        {model:'m',usage:{prompt_tokens:2,completion_tokens:1},choices:[]}
+      ];
+      return new Response(frames.map(x=>'data: '+JSON.stringify(x)+'\n\n').join('')+'data: [DONE]\n\n');
+    }
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const post=()=>fetch('http://127.0.0.1:'+server.address().port+'/v1/chat/completions',{
+    method:'POST',headers:{authorization:'Bearer '+f.key,'x-omniroute-user-token':'alice'},
+    body:JSON.stringify({model:'auto',messages:[{role:'user',content:'test'}],max_tokens:10})
+  });
+  try {
+    const response=await post();const output=await response.text();
+    assert.ok(output.includes('[DONE]'));assert.ok(!output.includes('keepalive'));
+    malicious=true;
+    await assert.rejects(async()=>{const r=await post();await r.text();});
+    assert.equal(f.ledger.rows('alice',0,Date.now()+1000).filter(r=>r.error==='unexpected_routed_model').length,1);
+  } finally {await new Promise(resolve=>server.close(resolve));f.close();}
+});
