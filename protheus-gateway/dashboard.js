@@ -66,3 +66,29 @@ el('export').onclick=()=>{
   const csv=[fields.join(','),...filtered().map(r=>fields.map(f=>escape(r[f])).join(','))].join('\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'})), a=document.createElement('a'); a.href=url; a.download='omniroute-usage.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 };
+
+async function loadProviders() {
+  if (!credentials || el('scope').value !== 'admin/usage') return;
+  const list=el('provider-list');
+  list.replaceChildren();
+  try {
+    const response=await fetch('/admin/acquisition',{headers:{authorization:'Bearer '+credentials.key,'x-omniroute-user-token':credentials.token},cache:'no-store'});
+    if (!response.ok) throw new Error('Provider setup requires administrator access.');
+    const data=await response.json();
+    el('acquisition').hidden=false;
+    for (const p of data.providers) {
+      const card=document.createElement('article'), title=document.createElement('h3');
+      title.textContent=p.name+' · '+p.status; card.append(title);
+      for (const value of [p.access+' · '+p.auth,p.setup,p.billing,p.permission,'Quota: '+p.quota+' · Renewal: '+p.renewal]) {
+        const line=document.createElement('p'); line.textContent=value; card.append(line);
+      }
+      for (const [label,url] of [['Website',p.signup],['Credentials',p.keys],['Documentation',p.docs]]) {
+        const link=document.createElement('a'); link.textContent=label+' '; link.href=url; link.target='_blank'; link.rel='noreferrer'; card.append(link);
+      }
+      list.append(card);
+    }
+  } catch (error) { el('acquisition').hidden=true; status(error.message); }
+}
+el('refresh-providers').onclick=loadProviders;
+el('scope').addEventListener('change',()=>{el('acquisition').hidden=true; if(el('scope').value==='admin/usage') void loadProviders();});
+el('disconnect').addEventListener('click',()=>{el('acquisition').hidden=true; el('provider-list').replaceChildren();});
