@@ -4,11 +4,11 @@
   "providers": [
     {
       "provider": "FreeAI",
-      "upstreamId": "free-ai",
+      "upstreamId": null,
       "configurationSource": "src/shared/constants/providers/apikey/gateways.ts",
-      "reference": "https://github.com/",
+      "reference": "https://www.freeai.com/docs",
       "status": "restricted",
-      "notes": "Authorization inquiry unresolved; exclude until approved.",
+      "notes": "FreeAI.com is distinct from the upstream free-ai (free.ai) registry entry. Personal inquiry INQ-000208 and shared inquiry INQ-000195 remain unresolved. No tenant credential dispatch.",
       "reviewDate": "2026-12-29",
       "authenticatedInferenceVerified": false,
       "productionAllowed": false,
