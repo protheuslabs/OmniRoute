@@ -122,6 +122,12 @@ export async function resolveExecutorWithProxy(
   assertMicrosoftDesignerWebProviderAvailable(prov);
   assertRuntimeProviderAvailable(prov);
   assertCommonChatGptWebProviderAvailable(prov);
+  // A pinned instance must never substitute a proxy or fallback executor.
+  if (process.env.PROTHEUS_PINNED_DISPATCH === "1") {
+    if (prov !== "groq" || process.env.PROTHEUS_PINNED_PROVIDER !== "groq")
+      throw new Error("Protheus executor is not authorized");
+    return getExecutor(prov);
+  }
 
   // Per-connection routing override (#6339): the resolved connection can opt itself
   // into the CLIProxyAPI passthrough executor via providerSpecificData.cliproxyapiMode

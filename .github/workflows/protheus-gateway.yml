@@ -3,11 +3,23 @@ name: Protheus gateway checks
 on:
   pull_request:
     paths:
+      - 'open-sse/executors/protheusWirePin.ts'
+      - 'open-sse/executors/dispatchPin.ts'
+      - 'open-sse/handlers/chatCore/executorProxy.ts'
+      - 'open-sse/handlers/chatCore/protheusDispatchPin.ts'
+      - 'open-sse/handlers/chatCore/executeProviderRequest.ts'
+      - 'src/proxy.ts'
       - 'protheus-gateway/**'
       - 'tests/protheus/**'
       - '.github/workflows/protheus-gateway.yml'
   push:
     paths:
+      - 'open-sse/executors/protheusWirePin.ts'
+      - 'open-sse/executors/dispatchPin.ts'
+      - 'open-sse/handlers/chatCore/executorProxy.ts'
+      - 'open-sse/handlers/chatCore/protheusDispatchPin.ts'
+      - 'open-sse/handlers/chatCore/executeProviderRequest.ts'
+      - 'src/proxy.ts'
       - 'protheus-gateway/**'
       - 'tests/protheus/**'
       - '.github/workflows/protheus-gateway.yml'
@@ -26,4 +38,4 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1
         with:
           node-version: '24'
-      - run: node --test tests/protheus/gateway.test.mjs
+      - run: node --test tests/protheus/*.test.mjs

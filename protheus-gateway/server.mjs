@@ -4,6 +4,7 @@ import { once } from 'node:events';
 import { readFile } from 'node:fs/promises';
 import { Ledger, LimitError } from './ledger.mjs';
 import { defaultLimits, validateLimits, periodRange } from './policy.mjs';
+import { validateMoneyLimits } from './money.mjs';
 
 const fail = (status, code) => Object.assign(new Error(code), { status, code });
 const send = (res, status, data) => {
@@ -26,7 +27,7 @@ function trustedUrl(value, allowLoopback = false) {
   return u.href.replace(/\/$/,'');
 }
 export function createGateway(config, dependencies = {}) {
-  const ledger = dependencies.ledger ?? new Ledger(config.database,validateLimits(config.limits ?? defaultLimits));
+  const ledger = dependencies.ledger ?? new Ledger(config.database,validateLimits(config.limits ?? defaultLimits),Date.now,validateMoneyLimits(config.moneyLimits));
   const fetcher = dependencies.fetch ?? fetch;
   const authUrl = trustedUrl(config.authUrl, true);
   const upstream = trustedUrl(config.upstreamUrl, true);
@@ -47,10 +48,13 @@ export function createGateway(config, dependencies = {}) {
     if (!response.ok) throw fail(response.status >= 500 ? 503 : 401,'invalid_user_session');
     const user = await response.json();
     if (typeof user.id !== 'string' || !/^[a-zA-Z0-9_-]{1,128}$/.test(user.id)) throw fail(401,'invalid_user_identity');
+    if (ledger.userRevoked(user.id)) throw fail(401,'user_revoked');
     return { user:user.id, app:key.app, key:key.id, admin:!!key.admin };
   };
   const eligible = r => r && r.approved === true && r.freeOnlyEnforced === true && r.streaming === true &&
     r.providerPinned === true && r.inputLimitEnforced === true &&
+    r.cost?.classification === 'verified_free' && r.cost.maxMicrousd === 0 &&
+    typeof r.cost.basis === 'string' && r.cost.basis.length > 0 && r.cost.basis.length <= 200 &&
     (r.reasoningEffort === undefined || r.reasoningEffort === 'none') &&
     Number.isSafeInteger(r.maxInputTokens) && r.maxInputTokens > 0 &&
     Number.isSafeInteger(r.verifiedUntil) && r.verifiedUntil > Date.now() &&
@@ -62,7 +66,9 @@ export function createGateway(config, dependencies = {}) {
     ['auto','low','medium','high'].includes(policy) && eligible(r)));
   const server = createServer(async (req,res) => {
     res.setHeader('cache-control','no-store');
-    let reservation, start, firstToken, result = {}, controller, timer, failure;
+    const controller = new AbortController();
+    res.on('close', () => { if (!res.writableEnded) controller.abort(); });
+    let reservation, start, firstToken, result = {}, timer, failure;
     try {
       const url = new URL(req.url,'http://localhost');
       const assets = { '/dashboard': ['dashboard.html','text/html'], '/dashboard.css': ['dashboard.css','text/css'], '/dashboard.js': ['dashboard.js','text/javascript'] };
@@ -72,7 +78,13 @@ export function createGateway(config, dependencies = {}) {
         res.end(await readFile(new URL(file,import.meta.url))); return;
       }
       if (url.pathname === '/health' && req.method === 'GET') return send(res,200,{status:'ok',inferenceEnabled:!config.disabled && Object.keys(enabledRoutes()).length > 0});
+      if (url.pathname === '/ready' && req.method === 'GET') {
+        const bearer = /^Bearer ([^\s]{32,})$/.exec(req.headers.authorization ?? '')?.[1];
+        if (!bearer || !ledger.authenticate(bearer)) throw fail(401,'invalid_application_key');
+        return send(res,200,{inferenceEnabled:!config.disabled && Object.keys(enabledRoutes()).length > 0});
+      }
       const identity = await authenticate(req);
+      if (controller.signal.aborted || res.destroyed) throw fail(499,'client_disconnected');
       const available = enabledRoutes();
       if (url.pathname === '/v1/models' && req.method === 'GET') {
         return send(res,200,{object:'list',data: config.disabled ? [] : Object.keys(available).map(id => ({id,object:'model',name:id[0].toUpperCase()+id.slice(1)}))});
@@ -108,14 +120,13 @@ export function createGateway(config, dependencies = {}) {
       const candidates = [primary,...(Array.isArray(primary.fallbacks) ? primary.fallbacks : [])]
         .filter(r => eligible(r) && max <= r.maxOutputTokens && r.maxInputTokens + max <= r.contextTokens).slice(0,3);
       if (!candidates.length) throw fail(400,'context_or_output_limit');
-      controller = new AbortController();
-      res.on('close', () => { if (!res.writableEnded) controller.abort(); });
       timer = setTimeout(() => controller.abort(),55000);
       let route, upstreamResponse;
       for (let index=0; index<candidates.length; index++) {
+        if (controller.signal.aborted || res.destroyed) throw fail(499,'client_disconnected');
         route = candidates[index];
         const attemptId = index ? randomUUID() : id;
-        ledger.reserve({id:attemptId,parent:id,attempt:index+1,...identity,provider:route.provider,model:route.model,policy:b.model,tokens:route.maxInputTokens + max});
+        ledger.reserve({id:attemptId,parent:id,attempt:index+1,...identity,provider:route.provider,model:route.model,policy:b.model,tokens:route.maxInputTokens + max,maxCostMicrousd:route.cost.maxMicrousd,costBasis:route.cost.basis});
         reservation = attemptId; start = Date.now();
         try {
           upstreamResponse = await fetcher(upstream + '/v1/chat/completions', {
@@ -140,6 +151,7 @@ export function createGateway(config, dependencies = {}) {
       const reader = upstreamResponse.body.getReader(), decoder = new TextDecoder();
       let buffer = '', doneFrame = false, modelVerified = false;
       const consume = frame => {
+        if (!ledger.identityActive(identity.key,identity.user)) throw fail(401,'identity_revoked');
         const data = frame.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
         if (doneFrame) throw fail(502,'data_after_done');
         if (data === '[DONE]') { doneFrame = true; return; }
@@ -181,6 +193,7 @@ export function createGateway(config, dependencies = {}) {
           }
         }
         buffer += decoder.decode();
+        if (!ledger.identityActive(identity.key,identity.user)) throw fail(401,'identity_revoked');
         if (!doneFrame || buffer.trim()) throw fail(502,'incomplete_stream');
         if (!modelVerified || !Number.isSafeInteger(result.input) || result.input < 0 ||
             !Number.isSafeInteger(result.output) || result.output < 0 ||
@@ -216,7 +229,10 @@ export function createGateway(config, dependencies = {}) {
 }
 
 if (process.argv[1] && import.meta.url === new URL('file:'+process.argv[1]).href) {
-  const config = JSON.parse(process.env.PROTHEUS_GATEWAY_CONFIG ?? '{}');
+  const rawConfig = process.env.PROTHEUS_GATEWAY_CONFIG_FILE
+    ? await readFile(process.env.PROTHEUS_GATEWAY_CONFIG_FILE,'utf8')
+    : process.env.PROTHEUS_GATEWAY_CONFIG ?? '{}';
+  const config = JSON.parse(rawConfig);
   if (!config.database || !config.authUrl || !config.authPublishableKey || !config.upstreamUrl || !config.upstreamKey) throw new Error('Gateway configuration required');
   const {server,ledger} = createGateway(config);
   server.listen(config.port ?? 43129, config.host ?? '127.0.0.1');
