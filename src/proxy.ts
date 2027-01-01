@@ -44,6 +44,14 @@ function answerNamesBuild(response: Response): boolean {
 }
 
 export async function proxy(request: NextRequest) {
+  // A dedicated pinned instance exposes only the authenticated chat route.
+  // The normal authorization pipeline still validates the request below.
+  const pinnedChat = request.method === "POST" &&
+    ["/api/v1/chat/completions", "/v1/chat/completions"].includes(request.nextUrl.pathname);
+  const pinnedHealth = request.method === "GET" && request.nextUrl.pathname === "/api/health";
+  if (process.env.PROTHEUS_PINNED_DISPATCH === "1" && !pinnedChat && !pinnedHealth) {
+    return Response.json({ error: "not_found" }, { status: 404 });
+  }
   // Headless mode (R0.1, OMNIROUTE_HEADLESS=1): dashboard pages answer 404 JSON
   // before the pipeline runs; every other route is untouched. See
   // src/lib/system/headless.ts and docs/guides/HEADLESS.md.

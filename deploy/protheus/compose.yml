@@ -1,0 +1,43 @@
+# Private Linux deployment candidate. Validate with validate.mjs before use.
+services:
+  omniroute:
+    image: ${PROTHEUS_OMNIROUTE_IMAGE:?set a verified image digest}
+    restart: unless-stopped
+    env_file: ${PROTHEUS_OMNIROUTE_ENV_FILE:?set a private environment file}
+    environment:
+      DATA_DIR: /app/data
+      PROTHEUS_PINNED_DISPATCH: '1'
+      PROTHEUS_REQUIRE_SCOPED_INFERENCE: '1'
+      OMNIROUTE_REQUIRE_ENCRYPTION: '1'
+      REQUIRE_API_KEY: 'true'
+    volumes:
+      - engine-data:/app/data
+    ports:
+      - '127.0.0.1:43129:43129'
+    security_opt:
+      - no-new-privileges:true
+  gateway:
+    build:
+      context: ../..
+      dockerfile: protheus-gateway/Dockerfile
+    network_mode: service:omniroute
+    depends_on:
+      - omniroute
+    restart: unless-stopped
+    environment:
+      PROTHEUS_GATEWAY_CONFIG_FILE: /run/secrets/gateway-config
+    volumes:
+      - gateway-data:/data
+      - ${PROTHEUS_GATEWAY_CONFIG_PATH:?set a private config path}:/run/secrets/gateway-config:ro
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ['CMD', 'node', '-e', "fetch('http://127.0.0.1:43129/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+volumes:
+  engine-data:
+  gateway-data:

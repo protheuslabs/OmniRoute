@@ -1,3 +1,4 @@
+import { assertProtheusDispatchPin } from "./protheusDispatchPin.ts";
 import { inheritModelAvailabilityEvidence } from "../../services/modelAvailabilityEvidence.ts";
 import type { ModelAvailabilityObserver } from "../../utils/modelAvailabilityTypes.ts";
 import {
@@ -663,6 +664,9 @@ export async function executeProviderRequest(
                         markApiKeyDispatch(keyHealthDispatch);
                       };
                       const accountQueue = accountDispatchQueue(gateStartedAt, onDispatch);
+                      assertProtheusDispatchPin({
+                        provider, model: modelToCall, connectionId: attemptConnectionId, body: bodyToSend,
+                      });
                       if (!accountQueue) onDispatch();
                       return executor.execute({
                         ...(accountQueue && { accountQueue }),
@@ -899,6 +903,9 @@ export async function executeProviderRequest(
                     execute: (signal) =>
                       runWithCapture(providerRequestCapture, () => {
                         const accountQueue = accountDispatchQueue(Date.now());
+                        assertProtheusDispatchPin({
+                          provider, model: modelToCall, connectionId: attemptConnectionId, body,
+                        });
                         if (!accountQueue) noteUpstreamDispatch();
                         return executor.execute({
                           ...(accountQueue && { accountQueue }),

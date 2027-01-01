@@ -1,5 +1,7 @@
 # Protheus Labs evaluation
 
+See [production readiness](production-readiness.md) for current gates, deployment candidate and remaining owner actions.
+
 This fork retains OmniRoute's MIT license, attribution and history. Its initial upstream baseline is `cbbc450ded22ccfa762631841afd35c2371a1ee3`. The upstream remote points to cheaper-inference/OmniRoute.
 
 Set `OMNIROUTE_REQUIRE_ENCRYPTION=1` and a persistent strong `STORAGE_ENCRYPTION_KEY` to require encryption on the central credential helper paths. Restart to change the key. This does not migrate plaintext rows or cover writes outside those helpers. Back up the key securely and verify recovery before changing it.

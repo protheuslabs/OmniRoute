@@ -13,5 +13,8 @@ try {
     ledger.issueKey(id,secret,app,expires,action === 'issue-service' ? subject : null,action === 'issue-admin');
     console.log(JSON.stringify({id,secret}));
   } else if (action === 'revoke' && value) ledger.revoke(value);
-  else throw new Error('Usage: keys.mjs issue|issue-admin|issue-service <expiry-epoch-ms> <application-id> [service-id] | revoke <key-id>');
+  else if (action === 'revoke-user' && value) ledger.revokeUser(value);
+  else if (action === 'anonymize-user' && value) ledger.revokeUser(value,true);
+  else if (action === 'purge-before' && value) console.log(JSON.stringify({deleted:ledger.purgeBefore(Number(value))}));
+  else throw new Error('Usage: keys.mjs issue|issue-admin|issue-service <expiry-epoch-ms> <application-id> [service-id] | revoke <key-id> | revoke-user|anonymize-user <user-id> | purge-before <epoch-ms>');
 } finally { ledger.close(); }

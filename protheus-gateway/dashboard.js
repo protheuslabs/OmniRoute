@@ -10,14 +10,16 @@ function render() {
   const list=filtered(), body=el('rows'); body.replaceChildren();
   for(const r of list) {
     const tr=document.createElement('tr');
-    for(const value of [new Date(r.created).toISOString(),r.user_id,r.app_id,r.provider,r.model,r.charged,r.usage_source,r.state,r.duration_ms??'—']) {
+    for(const value of [new Date(r.created).toISOString(),r.user_id,r.app_id,r.provider,r.model,r.charged,r.usage_source,r.state,r.duration_ms??'—',r.reserved_cost_microusd==null?'Unknown':(r.reserved_cost_microusd/1000000).toFixed(6),r.cost_basis??'Unknown',r.actual_cost??'Unknown']) {
       const td=document.createElement('td'); td.textContent=String(value); tr.append(td);
     }
     body.append(tr);
   }
   const tokens=list.reduce((n,r)=>n+r.charged,0), success=list.filter(r=>r.state==='success').length;
   const measured=list.filter(r=>r.usage_source==='provider_reported').length;
-  el('summary').textContent=`${list.length} attempts · ${tokens.toLocaleString()} accounted tokens · ${success} successful · ${new Set(list.map(r=>r.user_id)).size} active users · ${measured} measured`;
+  const reserved=list.reduce((n,r)=>n+(r.reserved_cost_microusd??0),0);
+  const unknown=list.filter(r=>r.reserved_cost_microusd==null).length;
+  el('summary').textContent=`${list.length} attempts · ${tokens.toLocaleString()} accounted tokens · ${success} successful · ${new Set(list.map(r=>r.user_id)).size} active users · ${measured} measured · $${(reserved/1000000).toFixed(6)} reserved · ${unknown} unknown cost`;
   const bucket=el('bucket').value, periods=new Map();
   for(const r of list) {
     const d=new Date(r.created);
@@ -60,7 +62,7 @@ el('disconnect').onclick=()=>{credentials=undefined; rows=[]; render(); el('cont
 el('refresh').onclick=refresh; el('search').oninput=render; el('sort').onchange=render; el('bucket').onchange=render; el('dimension').onchange=render;
 el('export').onclick=()=>{
   const escape=v=>{let s=String(v??''); if(/^[=+@\-\t\r]/.test(s)) s="'"+s; return '"'+s.replaceAll('"','""')+'"';};
-  const fields=['created','user_id','app_id','provider','model','charged','usage_source','state','duration_ms'];
+  const fields=['created','user_id','app_id','provider','model','charged','usage_source','state','duration_ms','reserved_cost_microusd','cost_basis','actual_cost'];
   const csv=[fields.join(','),...filtered().map(r=>fields.map(f=>escape(r[f])).join(','))].join('\n');
   const url=URL.createObjectURL(new Blob([csv],{type:'text/csv'})), a=document.createElement('a'); a.href=url; a.download='omniroute-usage.csv'; a.click(); setTimeout(()=>URL.revokeObjectURL(url),1000);
 };

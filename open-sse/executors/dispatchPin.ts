@@ -1,3 +1,4 @@
+import { assertProtheusWirePin } from "./protheusWirePin.ts";
 import { isLocalProvider, isSelfHostedChatProvider } from "@/shared/constants/providers";
 import {
   parseAndValidateNonMetadataUrl,
@@ -96,6 +97,7 @@ export function dispatchGuarded(
   init: RequestInit,
   credentials?: DispatchCredentials
 ): Promise<Response> {
+  init = assertProtheusWirePin(provider, url, init);
   // A caller that pinned a redirect mode (strict validation: "error") keeps it.
   if (init.redirect) return dispatchOnce(provider, url, init, credentials, false);
   return dispatchFollowingRedirects(provider, url, init, credentials);

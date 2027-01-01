@@ -2301,3 +2301,18 @@ Used by `scripts/cli/omniroute-media-mcp.mjs`. Set these in the local tool proce
 | Variable | Default | Source File | Description |
 | --- | --- | --- | --- |
 | `OMNIROUTE_SESSION_TTL_MIN` | `15` | `open-sse/services/sessionManager.ts` | Idle TTL in minutes for the in-memory session map. Governs sticky connection reuse (`getSessionConnection`) and the active-sessions views; raising it keeps a session pinned to its connection longer. Read once at startup. Blank, non-numeric or `<= 0` values fall back to the default. |
+
+## Protheus dedicated private gateway
+
+These settings are opt-in. See [production readiness](../protheus/production-readiness.md).
+
+| Variable | Default | Description |
+| --- | --- | --- |
+| `OMNIROUTE_REQUIRE_ENCRYPTION` | unset | Require encryption for supported credential helper writes. |
+| `PROTHEUS_REQUIRE_SCOPED_INFERENCE` | unset | Require scoped inference credentials. |
+| `PROTHEUS_PINNED_DISPATCH` | unset | Enable dedicated Groq outbound dispatch restrictions. |
+| `PROTHEUS_PINNED_PROVIDER` | unset | Dedicated provider identifier, currently groq. |
+| `PROTHEUS_PINNED_MODEL` | unset | Exact internal model identifier. |
+| `PROTHEUS_PINNED_WIRE_MODEL` | unset | Optional exact model identifier sent to Groq. |
+| `PROTHEUS_PINNED_CONNECTION` | unset | Exact authorized connection identifier. |
+| `PROTHEUS_PINNED_KEY_SHA256` | unset | SHA-256 fingerprint of the authorized provider credential. |

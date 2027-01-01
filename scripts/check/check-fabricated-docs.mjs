@@ -77,6 +77,8 @@ const KNOWN_HOOKS = new Set([
 // Common false-positives the heuristic would otherwise flag. Add to this
 // list as the script matures — keep it small and well-justified.
 const ENV_VAR_ALLOWLIST = new Set([
+  "OMNIROUTE_GATEWAY_URL", // Runium server configuration in the separate Runium repository.
+  "OMNIROUTE_RUNIUM_KEY", // Runium server credential in the separate Runium repository.
   "PATH",
   "HOME",
   "USER",
@@ -554,6 +556,8 @@ export function buildCodebaseIndex(root = ROOT) {
   walkForEnv("open-sse");
   walkForEnv("bin");
   walkForEnv("scripts");
+  walkForEnv("protheus-gateway");
+  walkForEnv("deploy/protheus");
   // Env vars that are only read by the test harness (e.g. RUN_CHAOS_INT) are still
   // real env vars and must not be flagged as fabricated.
   walkForEnv("tests");

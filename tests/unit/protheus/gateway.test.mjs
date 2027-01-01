@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Ledger } from '../../protheus-gateway/ledger.mjs';
-import { defaultLimits, periodRange, validateLimits } from '../../protheus-gateway/policy.mjs';
-import { createGateway } from '../../protheus-gateway/server.mjs';
+import { Ledger } from '../../../protheus-gateway/ledger.mjs';
+import { defaultLimits, periodRange, validateLimits } from '../../../protheus-gateway/policy.mjs';
+import { createGateway } from '../../../protheus-gateway/server.mjs';
 
 function fixture() {
   const dir=mkdtempSync(join(tmpdir(),'protheus-ledger-'));
@@ -56,11 +56,13 @@ test('gateway authenticates, isolates usage and never dispatches disabled routes
   };
   const {server}=createGateway({database:'unused',authUrl:'https://auth.example',authPublishableKey:'public',
     upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',adminIds:['admin'],
-    routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'test',model:'test/model'}}},{ledger:f.ledger,fetch:fetcher});
+    routes:{auto:{approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'synthetic test only'},streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'test',model:'test/model'}}},{ledger:f.ledger,fetch:fetcher});
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const base='http://127.0.0.1:'+server.address().port;
   const headers=user=>({authorization:'Bearer '+f.key,'x-omniroute-user-token':user,'content-type':'application/json'});
   try {
+    assert.equal((await fetch(base+'/ready')).status,401);
+    assert.deepEqual(await (await fetch(base+'/ready',{headers:headers('alice')})).json(),{inferenceEnabled:true});
     const payload={model:'auto',messages:[{role:'user',content:'private prompt'}],max_tokens:20};
     const response=await fetch(base+'/v1/chat/completions',{method:'POST',headers:headers('alice'),body:JSON.stringify(payload)});
     assert.equal(response.status,200); await response.text();
@@ -78,8 +80,8 @@ test('fallback is restricted to approved routes and attempts remain linked',asyn
   const f=fixture(); let calls=0;
   const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',
     upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',
-    routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'first',model:'first/model',
-      fallbacks:[{approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'second',model:'second/model'}]}}},{
+    routes:{auto:{approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'synthetic test only'},streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'first',model:'first/model',
+      fallbacks:[{approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'synthetic test only'},streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'second',model:'second/model'}]}}},{
     ledger:f.ledger,fetch:async(url)=>{
       if(url.endsWith('/auth/v1/user')) return new Response('{"id":"alice"}');
       if(++calls===1) return new Response('',{status:429});
@@ -102,7 +104,7 @@ test('fallback is restricted to approved routes and attempts remain linked',asyn
 
 test('stream validates fragmented frames before forwarding and commits before completion',async()=>{
   const f=fixture();
-  const route={approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'local',model:'local/model'};
+  const route={approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'synthetic test only'},streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'local',model:'local/model'};
   let mode='valid';
   const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',routes:{auto:route}},{
     ledger:f.ledger,fetch:async url=>{
@@ -132,8 +134,8 @@ test('separate SQLite connections serialize concurrent quota reservations',async
   const {Worker}=await import('node:worker_threads');
   const f=fixture();
   const gate=new SharedArrayBuffer(4);
-  const moduleUrl=new URL('../../protheus-gateway/ledger.mjs',import.meta.url).href;
-  const policyUrl=new URL('../../protheus-gateway/policy.mjs',import.meta.url).href;
+  const moduleUrl=new URL('../../../protheus-gateway/ledger.mjs',import.meta.url).href;
+  const policyUrl=new URL('../../../protheus-gateway/policy.mjs',import.meta.url).href;
   const code=`
     const {workerData,parentPort}=require('node:worker_threads');
     (async()=>{
@@ -188,7 +190,7 @@ test('reported model aliases are explicit and exact',async()=>{
   const f=fixture();
   const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',
     upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',
-    routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,
+    routes:{auto:{approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'synthetic test only'},streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,verifiedUntil:Date.now()+60000,
       contextTokens:100000,maxOutputTokens:8192,provider:'local',model:'ollama/model',reportedModel:'model'}}},{
     ledger:f.ledger,fetch:async url=>url.endsWith('/auth/v1/user')
       ? new Response('{"id":"alice"}')
@@ -210,11 +212,10 @@ test('exclusive ownership permits immediate crash recovery without interrupting 
   const second=new Ledger(join(f.dir,'ledger.db'),f.limits);
   const request={id:'pending',user:'alice',app:'runium',key:'app-key',provider:'p',model:'m',policy:'auto',tokens:10};
   const config={authUrl:'https://auth.example',authPublishableKey:'public',upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private'};
-  let server;
   try {
     f.ledger.reserve(request);
     assert.throws(()=>f.ledger.recover(),/ownership required/);
-    ({server}=createGateway(config,{ledger:f.ledger}));
+    createGateway(config,{ledger:f.ledger});
     assert.equal(f.ledger.rows('alice',0,Date.now()+1000)[0].state,'interrupted');
     assert.throws(()=>createGateway(config,{ledger:second}),/already owned/);
     f.ledger.reserve({...request,id:'live'});
@@ -227,7 +228,7 @@ test('failure is not acknowledged when the ledger cannot commit',async()=>{
   const f=fixture();
   const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',
     upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',
-    routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,
+    routes:{auto:{approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'synthetic test only'},streaming:true,providerPinned:true,inputLimitEnforced:true,
       maxInputTokens:4096,verifiedUntil:Date.now()+60000,contextTokens:8192,maxOutputTokens:4096,provider:'p',model:'m'}}},{
     ledger:f.ledger,fetch:async url=>url.endsWith('/auth/v1/user') ? new Response('{"id":"alice"}') : new Response('',{status:429})
   });
@@ -248,7 +249,7 @@ test('routes without hard bounds and provider pinning never dispatch',async()=>{
   const f=fixture(); let dispatched=0;
   const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',
     upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',
-    routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,verifiedUntil:Date.now()+60000,
+    routes:{auto:{approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'synthetic test only'},streaming:true,verifiedUntil:Date.now()+60000,
       contextTokens:8192,maxOutputTokens:4096,provider:'p',model:'m'}}},{
     ledger:f.ledger,fetch:async url=>{if(url.endsWith('/auth/v1/user')) return new Response('{"id":"alice"}');dispatched++;return new Response();}
   });
@@ -277,7 +278,7 @@ test('only empty OmniRoute heartbeat chunks are ignored',async()=>{
   const f=fixture();
   let malicious=false;
   const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',
-    routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,
+    routes:{auto:{approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'synthetic test only'},streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,
       verifiedUntil:Date.now()+60000,contextTokens:8192,maxOutputTokens:4096,provider:'p',model:'m'}}},{
     ledger:f.ledger,fetch:async url=>{
       if(url.endsWith('/auth/v1/user')) return new Response('{"id":"alice"}');
@@ -301,4 +302,128 @@ test('only empty OmniRoute heartbeat chunks are ignored',async()=>{
     await assert.rejects(async()=>{const r=await post();await r.text();});
     assert.equal(f.ledger.rows('alice',0,Date.now()+1000).filter(r=>r.error==='unexpected_routed_model').length,1);
   } finally {await new Promise(resolve=>server.close(resolve));f.close();}
+});
+
+test('money reservations enforce calendar budgets atomically and reject unknown history', async () => {
+  const {validateMoneyLimits,moneyWindowStart}=await import('../../../protheus-gateway/money.mjs');
+  const f=fixture();
+  try {
+    const limits=validateMoneyLimits();
+    assert.equal(limits.platform.day,0);
+    assert.throws(()=>validateMoneyLimits({}),/Invalid monetary limit/);
+    assert.equal(new Date(moneyWindowStart('week',Date.parse('2026-03-08T12:00:00Z'))).toISOString(),'2026-03-02T00:00:00.000Z');
+    const budgets=Object.fromEntries(['user','app','provider','platform'].map(s=>[s,{day:10,week:20,month:30}]));
+    f.ledger.moneyLimits=validateMoneyLimits(budgets);
+    budgets.app.day=20;
+    const r={user:'alice',app:'runium',key:'app-key',provider:'p',model:'m',policy:'auto',tokens:10,maxCostMicrousd:6,costBasis:'test bound'};
+    f.ledger.reserve({...r,id:'money-one'});
+    f.ledger.finish('money-one',{state:'interrupted',duration:10});
+    assert.throws(()=>f.ledger.reserve({...r,id:'money-two',user:'bob'}),/provider_day_money/);
+    assert.equal(f.ledger.db.prepare('SELECT count(*) n FROM money_reservations').get().n,1);
+    assert.throws(()=>f.ledger.reserve({...r,id:'missing-cost',maxCostMicrousd:undefined}),/unknown_cost/);
+    f.ledger.moneyLimits=null;
+    f.ledger.reserve({...r,id:'legacy'});
+    f.ledger.finish('legacy',{state:'failed',duration:1});
+    f.ledger.moneyLimits=budgets;
+    assert.throws(()=>f.ledger.reserve({...r,id:'unknown-history',user:'bob',maxCostMicrousd:0}),/unknown_historical_cost/);
+  } finally {f.close();}
+});
+
+test('user revocation and retention preserve quota history and remove old records', () => {
+  const f=fixture();
+  try {
+    const r={user:'alice',app:'runium',key:'app-key',provider:'p',model:'m',policy:'auto',tokens:10};
+    f.ledger.reserve({...r,id:'retained'});
+    f.ledger.finish('retained',{state:'success',input:2,output:1,duration:1});
+    f.ledger.revokeUser('alice',true);
+    assert.equal(f.ledger.identityActive('app-key','alice'),false);
+    assert.throws(()=>f.ledger.reserve({...r,id:'blocked'}),/user_revoked/);
+    assert.match(f.ledger.db.prepare('SELECT user_id FROM requests WHERE id=?').get('retained').user_id,/^deleted:/);
+    assert.throws(()=>f.ledger.purgeBefore(Date.now()-1000),/30 days/);
+    f.ledger.db.prepare('UPDATE requests SET created=? WHERE id=?').run(0,'retained');
+    assert.equal(f.ledger.purgeBefore(Date.now()-31*86400000),1);
+    assert.equal(f.ledger.db.prepare('SELECT count(*) n FROM attempts').get().n,0);
+    assert.equal(f.ledger.db.prepare('SELECT count(*) n FROM lifecycle_audit').get().n,2);
+  } finally {f.close();}
+});
+
+test('revoking a user during a stream prevents further output',async()=>{
+  const f=fixture();
+  const route={approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'test'},streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:100,verifiedUntil:Date.now()+60000,contextTokens:1000,maxOutputTokens:100,provider:'p',model:'m'};
+  const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',routes:{auto:route}},{
+    ledger:f.ledger,fetch:async url=>{
+      if(url.endsWith('/auth/v1/user')) return new Response('{"id":"alice"}');
+      return new Response(new ReadableStream({start(c){
+        f.ledger.revokeUser('alice');
+        c.enqueue(new TextEncoder().encode('data: {"model":"m","choices":[{"delta":{"content":"private"}}]}\n\ndata: {"usage":{"prompt_tokens":2,"completion_tokens":1}}\n\ndata: [DONE]\n\n'));
+        c.close();
+      }}));
+    }
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    await assert.rejects(async()=>{
+      const response=await fetch('http://127.0.0.1:'+server.address().port+'/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+f.key,'x-omniroute-user-token':'token'},body:JSON.stringify({model:'auto',messages:[{role:'user',content:'test'}],max_tokens:10})});
+      await response.text();
+    });
+    assert.equal(f.ledger.rows('alice',0,Date.now()+1000)[0].error,'identity_revoked');
+    const usage=await fetch('http://127.0.0.1:'+server.address().port+'/usage',{headers:{authorization:'Bearer '+f.key,'x-omniroute-user-token':'token'}});
+    assert.equal(usage.status,401);
+  } finally {await new Promise(resolve=>server.close(resolve)); f.close();}
+});
+
+test('purge preserves the entire calendar month on day 31',()=>{
+  const f=fixture();
+  try {
+    f.ledger.now=()=>Date.parse('2026-01-31T18:00:00Z');
+    assert.throws(()=>f.ledger.purgeBefore(Date.parse('2026-01-01T12:00:00Z')),/30 days/);
+    assert.equal(f.ledger.purgeBefore(Date.parse('2026-01-01T00:00:00Z')),0);
+  } finally {f.close();}
+});
+
+test('disconnect during authentication never dispatches',async()=>{
+  const {request}=await import('node:http');
+  const f=fixture(); let release,entered,dispatches=0;
+  const authStarted=new Promise(r=>entered=r), authWait=new Promise(r=>release=r);
+  const route={approved:true,freeOnlyEnforced:true,cost:{classification:'verified_free',maxMicrousd:0,basis:'test'},streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:100,verifiedUntil:Date.now()+60000,contextTokens:1000,maxOutputTokens:100,provider:'p',model:'m'};
+  const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',routes:{auto:route}},{
+    ledger:f.ledger,fetch:async url=>{
+      if(url.endsWith('/auth/v1/user')) {entered(); await authWait; return new Response('{"id":"alice"}');}
+      dispatches++; return new Response('',{status:500});
+    }
+  });
+  await new Promise(r=>server.listen(0,'127.0.0.1',r));
+  try {
+    const req=request('http://127.0.0.1:'+server.address().port+'/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+f.key,'x-omniroute-user-token':'token'}});
+    req.on('error',()=>{});
+    req.end(JSON.stringify({model:'auto',messages:[{role:'user',content:'test'}],max_tokens:10}));
+    await authStarted;
+    req.destroy();
+    await new Promise(r=>setTimeout(r,30));
+    release();
+    await new Promise(r=>setTimeout(r,30));
+    assert.equal(dispatches,0);
+    assert.equal(f.ledger.rows('alice',0,Date.now()+1000).length,0);
+  } finally {release(); await new Promise(r=>server.close(r)); f.close();}
+});
+
+test('consistent backup restores the ledger without overwriting an existing file',async()=>{
+  const {execFile}=await import('node:child_process');
+  const {promisify}=await import('node:util');
+  const {DatabaseSync}=await import('node:sqlite');
+  const run=promisify(execFile);
+  const f=fixture();
+  const script=new URL('../../../protheus-gateway/backup.mjs',import.meta.url).pathname;
+  const dest=join(f.dir,'backup.db'), restored=join(f.dir,'restored.db');
+  try {
+    f.ledger.reserve({id:'backup-request',user:'alice',app:'runium',key:'app-key',provider:'p',model:'m',policy:'auto',tokens:10});
+    f.ledger.finish('backup-request',{state:'success',input:2,output:1,duration:1});
+    const result=await run(process.execPath,[script,join(f.dir,'ledger.db'),dest]);
+    assert.equal(JSON.parse(result.stdout).status,'verified');
+    await assert.rejects(()=>run(process.execPath,[script,join(f.dir,'ledger.db'),dest]));
+    await run(process.execPath,[script,dest,restored]);
+    const copy=new DatabaseSync(restored,{readOnly:true});
+    try {assert.equal(copy.prepare('SELECT charged FROM requests WHERE id=?').get('backup-request').charged,3);}
+    finally {copy.close();}
+  } finally {f.close();}
 });
