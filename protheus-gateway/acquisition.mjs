@@ -1,5 +1,12 @@
 // Public setup information only. A catalog entry never authorizes a route.
 export const acquisitionProviders = Object.freeze([
+  { id:'freeai-com', name:'FreeAI.com', access:'Documented free coding route', auth:'Personal API token',
+    signup:'https://www.freeai.com/', keys:'https://www.freeai.com/settings/api',
+    docs:'https://www.freeai.com/docs/integrations',
+    setup:'Create a personal token in FreeAI Settings → API. Use auto/coding:free only after approval.',
+    billing:'The provider lists this route as free. Account billing and upstream guarantees remain unverified.',
+    permission:'Personal hosted access is under review in INQ-000208. Shared access remains under INQ-000195. Tenant credential dispatch is unavailable.' },
+
   { id:'openrouter', name:'OpenRouter', access:'Free model variants', auth:'OAuth PKCE or API key',
     signup:'https://openrouter.ai/', keys:'https://openrouter.ai/settings/keys',
     docs:'https://openrouter.ai/docs/guides/routing/model-variants/free',

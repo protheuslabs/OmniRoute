@@ -43,7 +43,7 @@ is permission to activate a route.
 | Gemini | Project API key | [Pricing](https://ai.google.dev/gemini-api/docs/pricing), [terms](https://ai.google.dev/gemini-api/terms), [limits](https://ai.google.dev/gemini-api/docs/rate-limits) | Free access varies by model, project and region. Free data terms differ. |
 | Workers AI | Scoped account token | [Pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) | 10,000 Neurons/day allocation; paid plans and some models can bill. No token conversion assumed. |
 | GitHub Models | Retired | [GitHub notice](https://docs.github.com/en/github-models) | Excluded. |
-| FreeAI | Authorization unresolved | Existing inquiry INQ-000195 | Remains disabled. |
+| FreeAI.com | Personal token documented | [Integration guide](https://www.freeai.com/docs/integrations) | Personal inquiry INQ-000208 and shared inquiry INQ-000195 remain unresolved. Remains disabled. |
 
 The private dashboard exposes setup links and configured route status to
 authorized administrators. It does not infer remaining quota from catalog
@@ -106,3 +106,25 @@ retaining generated text. The [result](aihorde-synthetic-benchmark.json) matched
 the requested model and completed the stream. The proposal did not match the
 required JSON and exact file content. Provider usage was unavailable.
 This single task is not a coding quality ranking or a capacity guarantee.
+
+## FreeAI.com personal access
+
+FreeAI documents personal API tokens and OpenAI-compatible coding clients. The
+upstream `free-ai` registry entry points to free.ai, a different service. Do not
+reuse it for FreeAI.com. The FreeAI.com API documents
+`https://www.freeai.com/api/v1` and `auto/coding:free`. Its fixed anonymous
+demo cannot accept arbitrary coding prompts.
+
+The [provider terms](https://www.cheaperinference.com/legal/terms) require
+written permission for shared access through a product or service. Applicability
+to hosted personal FreeAI.com connections remains under clarification in
+INQ-000208. The earlier shared platform inquiry INQ-000195 remains separate.
+The [privacy policy](https://www.freeai.com/privacy) warns that model
+providers may train on inputs.
+
+The gateway has no tenant owned provider credential dispatch. Do not insert a
+personal token into the shared upstream credential store or enable a route for
+other users. A future implementation must bind credentials to verified users,
+protect stored secrets, isolate usage and revocation, and verify free billing
+at dispatch. No live authenticated coding benchmark or production route has
+been verified.
