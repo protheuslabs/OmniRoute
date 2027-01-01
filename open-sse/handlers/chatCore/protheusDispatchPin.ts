@@ -10,10 +10,10 @@ export function assertProtheusDispatchPin(
   const connection = env.PROTHEUS_PINNED_CONNECTION;
   const wireModel = env.PROTHEUS_PINNED_WIRE_MODEL || model;
   const body = target.body && typeof target.body === "object" ? target.body as Record<string, unknown> : null;
-  if (!provider || !model || !connection || !wireModel || !body ||
-      target.provider !== provider || target.model !== model ||
-      target.connectionId !== connection ||
-      (body.model !== undefined && body.model !== wireModel)) {
+  const configured = Boolean(provider && model && connection && wireModel && body);
+  const matchesTarget = target.provider === provider && target.model === model && target.connectionId === connection;
+  const matchesBody = body && (body.model === undefined || body.model === wireModel);
+  if (!configured || !matchesTarget || !matchesBody) {
     throw new Error("Protheus dispatch target is not authorized");
   }
 }
