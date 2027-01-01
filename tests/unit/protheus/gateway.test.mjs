@@ -3,9 +3,9 @@ import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Ledger } from '../../protheus-gateway/ledger.mjs';
-import { defaultLimits, periodRange, validateLimits } from '../../protheus-gateway/policy.mjs';
-import { createGateway } from '../../protheus-gateway/server.mjs';
+import { Ledger } from '../../../protheus-gateway/ledger.mjs';
+import { defaultLimits, periodRange, validateLimits } from '../../../protheus-gateway/policy.mjs';
+import { createGateway } from '../../../protheus-gateway/server.mjs';
 
 function fixture() {
   const dir=mkdtempSync(join(tmpdir(),'protheus-ledger-'));
@@ -134,8 +134,8 @@ test('separate SQLite connections serialize concurrent quota reservations',async
   const {Worker}=await import('node:worker_threads');
   const f=fixture();
   const gate=new SharedArrayBuffer(4);
-  const moduleUrl=new URL('../../protheus-gateway/ledger.mjs',import.meta.url).href;
-  const policyUrl=new URL('../../protheus-gateway/policy.mjs',import.meta.url).href;
+  const moduleUrl=new URL('../../../protheus-gateway/ledger.mjs',import.meta.url).href;
+  const policyUrl=new URL('../../../protheus-gateway/policy.mjs',import.meta.url).href;
   const code=`
     const {workerData,parentPort}=require('node:worker_threads');
     (async()=>{
@@ -212,11 +212,10 @@ test('exclusive ownership permits immediate crash recovery without interrupting 
   const second=new Ledger(join(f.dir,'ledger.db'),f.limits);
   const request={id:'pending',user:'alice',app:'runium',key:'app-key',provider:'p',model:'m',policy:'auto',tokens:10};
   const config={authUrl:'https://auth.example',authPublishableKey:'public',upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private'};
-  let server;
   try {
     f.ledger.reserve(request);
     assert.throws(()=>f.ledger.recover(),/ownership required/);
-    ({server}=createGateway(config,{ledger:f.ledger}));
+    createGateway(config,{ledger:f.ledger});
     assert.equal(f.ledger.rows('alice',0,Date.now()+1000)[0].state,'interrupted');
     assert.throws(()=>createGateway(config,{ledger:second}),/already owned/);
     f.ledger.reserve({...request,id:'live'});
@@ -306,7 +305,7 @@ test('only empty OmniRoute heartbeat chunks are ignored',async()=>{
 });
 
 test('money reservations enforce calendar budgets atomically and reject unknown history', async () => {
-  const {validateMoneyLimits,moneyWindowStart}=await import('../../protheus-gateway/money.mjs');
+  const {validateMoneyLimits,moneyWindowStart}=await import('../../../protheus-gateway/money.mjs');
   const f=fixture();
   try {
     const limits=validateMoneyLimits();
@@ -414,7 +413,7 @@ test('consistent backup restores the ledger without overwriting an existing file
   const {DatabaseSync}=await import('node:sqlite');
   const run=promisify(execFile);
   const f=fixture();
-  const script=new URL('../../protheus-gateway/backup.mjs',import.meta.url).pathname;
+  const script=new URL('../../../protheus-gateway/backup.mjs',import.meta.url).pathname;
   const dest=join(f.dir,'backup.db'), restored=join(f.dir,'restored.db');
   try {
     f.ledger.reserve({id:'backup-request',user:'alice',app:'runium',key:'app-key',provider:'p',model:'m',policy:'auto',tokens:10});

@@ -18,7 +18,7 @@ local path proves connectivity and accounting, not production quota safety.
   startup and direct streamed inference, plus the successful fork build and inference.
 - [Provider inventory](local-provider-inventory.md) records the local model
   and disabled cloud candidates.
-- `node --test tests/protheus/gateway.test.mjs` passed 12 tests on Node 24.
+- `node --test tests/unit/protheus/gateway.test.mjs` passed 12 tests on Node 24.
   These cover identity and app isolation, duplicate requests, revocation,
   concurrent SQLite reservations, fallback, fragmented streams, durable
   acknowledgement, crash recovery, missing route guarantees and suspension

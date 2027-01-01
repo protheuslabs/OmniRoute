@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { assertProtheusDispatchPin } from '../../open-sse/handlers/chatCore/protheusDispatchPin.ts';
+import { assertProtheusDispatchPin } from '../../../open-sse/handlers/chatCore/protheusDispatchPin.ts';
 
 test('dedicated dispatch rejects missing configuration and changed targets',()=>{
   const env={PROTHEUS_PINNED_DISPATCH:'1',PROTHEUS_PINNED_PROVIDER:'groq',
@@ -15,7 +15,7 @@ test('dedicated dispatch rejects missing configuration and changed targets',()=>
 });
 
 test('outbound pin rejects alternate hosts, models, credentials and redirects',async()=>{
-  const {assertProtheusWirePin}=await import('../../open-sse/executors/protheusWirePin.ts');
+  const {assertProtheusWirePin}=await import('../../../open-sse/executors/protheusWirePin.ts');
   const {createHash}=await import('node:crypto');
   const env={PROTHEUS_PINNED_DISPATCH:'1',PROTHEUS_PINNED_PROVIDER:'groq',
     PROTHEUS_PINNED_MODEL:'model',PROTHEUS_PINNED_CONNECTION:'connection',

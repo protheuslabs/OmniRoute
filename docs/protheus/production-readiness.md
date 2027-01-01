@@ -50,7 +50,7 @@ Disable inference by setting `disabled: true` and restarting the gateway. Revoke
 
 ## Verification and limitations
 
-Run `node --test tests/protheus/*.test.mjs` with Node 24. Tests cover pinned dispatch, synthetic user isolation, atomic limits, revocation during streaming, disconnects, retention boundaries and backup restoration. Runium focused tests and its production build passed. The new engine integration has not been exercised against Groq or rebuilt as a deployment image.
+Run `node --test tests/unit/protheus/*.test.mjs` with Node 24. Tests cover pinned dispatch, synthetic user isolation, atomic limits, revocation during streaming, disconnects, retention boundaries and backup restoration. Runium focused tests and its production build passed. The new engine integration has not been exercised against Groq or rebuilt as a deployment image.
 
 The local gateway suite reported 21 passing tests. The environment contract and strict documentation accuracy checks also passed. These checks do not establish provider-side billing enforcement.
 
