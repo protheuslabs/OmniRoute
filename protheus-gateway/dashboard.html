@@ -25,7 +25,17 @@
 <label>Search <input id="search"></label>
 <label>Sort <select id="sort"><option value="created">Date</option><option value="charged">Tokens</option><option value="user_id">User</option><option value="provider">Provider</option></select></label>
 </section>
-<p id="status" role="status"></p><section id="summary"></section><section id="chart"></section>
+<p id="status" role="status"></p>
+<section id="summary" aria-label="Usage summary"></section>
+<section id="analytics" hidden>
+<h2>Activity</h2>
+<label>Group by <select id="bucket"><option value="hour">Hour</option><option value="day" selected>Day</option><option value="week">Week</option><option value="month">Month</option></select></label>
+<div id="trend" role="list" aria-label="Requests over time"></div>
+<h2>Breakdown</h2>
+<label>Group by <select id="dimension"><option value="provider">Provider</option><option value="model">Model</option><option value="app_id">Application</option><option value="user_id">User</option></select></label>
+<div id="chart" role="list" aria-label="Usage breakdown"></div>
+<p>Charts use the filtered records displayed below. Times use UTC.</p>
+</section>
 <div class="table"><table><thead><tr><th>Date</th><th>User</th><th>App</th><th>Provider</th><th>Model</th><th>Tokens</th><th>Source</th><th>Outcome</th><th>Latency</th></tr></thead><tbody id="rows"></tbody></table></div>
 <script src="/dashboard.js" defer></script>
 </main></html>

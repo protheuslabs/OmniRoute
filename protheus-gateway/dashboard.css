@@ -1,1 +1,7 @@
 :root{color-scheme:light dark;font:15px system-ui}body{margin:0}main{max-width:1200px;margin:auto;padding:24px}form,section#controls{display:flex;flex-wrap:wrap;gap:12px;align-items:end}label{display:grid;gap:4px}input,select,button{font:inherit;padding:8px;border:1px solid #8886;border-radius:6px}button{cursor:pointer}section#summary,section#chart{margin:16px 0}.table{overflow:auto}table{border-collapse:collapse;width:100%;text-align:left}td,th{padding:8px;border-bottom:1px solid #8885;white-space:nowrap}.bar{background:#597cbd;height:12px;border-radius:3px;min-width:2px}#chart>div{display:grid;grid-template-columns:minmax(90px,1fr) 3fr;gap:8px;margin:5px 0} [hidden]{display:none!important}
+
+#trend, #chart { display: grid; gap: .45rem; margin: .75rem 0; }
+#trend > div, #chart > div { display: grid; grid-template-columns: minmax(9rem, 1fr) 2fr; align-items: center; gap: .6rem; }
+.bar { display: block; min-height: .65rem; border-radius: .25rem; }
+[hidden] { display: none !important; }
+@media (max-width: 520px) { #trend > div, #chart > div { grid-template-columns: 1fr; gap: .2rem; } }
