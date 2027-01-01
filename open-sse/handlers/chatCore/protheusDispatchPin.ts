@@ -11,9 +11,17 @@ export function assertProtheusDispatchPin(
   const wireModel = env.PROTHEUS_PINNED_WIRE_MODEL || model;
   const body = target.body && typeof target.body === "object" ? target.body as Record<string, unknown> : null;
   const configured = Boolean(provider && model && connection && wireModel && body);
-  const matchesTarget = target.provider === provider && target.model === model && target.connectionId === connection;
-  const matchesBody = body && (body.model === undefined || body.model === wireModel);
-  if (!configured || !matchesTarget || !matchesBody) {
+  if (!configured || !matchesProtheusTarget(target, provider, model, connection, wireModel)) {
     throw new Error("Protheus dispatch target is not authorized");
   }
+}
+
+function matchesProtheusTarget(
+  target: { provider: string; model: string; connectionId: string | null | undefined; body: unknown },
+  provider: string | undefined, model: string | undefined, connection: string | undefined,
+  wireModel: string | undefined
+) {
+  const body = target.body as Record<string, unknown>;
+  return target.provider === provider && target.model === model && target.connectionId === connection &&
+    (body.model === undefined || body.model === wireModel);
 }
