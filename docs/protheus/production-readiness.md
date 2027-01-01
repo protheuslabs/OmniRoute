@@ -52,6 +52,8 @@ Disable inference by setting `disabled: true` and restarting the gateway. Revoke
 
 Run `node --test tests/protheus/*.test.mjs` with Node 24. Tests cover pinned dispatch, synthetic user isolation, atomic limits, revocation during streaming, disconnects, retention boundaries and backup restoration. Runium focused tests and its production build passed. The new engine integration has not been exercised against Groq or rebuilt as a deployment image.
 
+The local gateway suite reported 21 passing tests. The environment contract and strict documentation accuracy checks also passed. These checks do not establish provider-side billing enforcement.
+
 The real Runium Supabase project's public settings endpoint returned 200 and invalid user tokens were rejected. This does not verify two authenticated users. Create two disposable accounts through normal sign-in and test isolation against the private gateway. Do not share session tokens in chat.
 
 After authorization, verify live model discovery, provider authorization and zero billing, then run the coding quality fixtures and both Vibe Code assignments. Review and apply changes, inspect source in Pro Dev, preview in Simple Dev, and verify supported Visual Dev edits and reload. Record actual latency, token usage, errors, and account isolation. No live model quality or capacity result is claimed.
