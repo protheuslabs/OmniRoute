@@ -1,0 +1,13 @@
+{
+  "checkedAt": "2027-01-01T21:04:51.599Z",
+  "provider": "aihorde",
+  "requestedModel": "koboldcpp/L3-8B-Stheno-v3.2",
+  "actualModel": "koboldcpp/L3-8B-Stheno-v3.2",
+  "identityMatched": true,
+  "streamComplete": true,
+  "firstTokenMs": 7740,
+  "durationMs": 14677,
+  "proposalValid": false,
+  "providerUsage": null,
+  "usageSource": "unknown"
+}

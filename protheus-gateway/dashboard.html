@@ -26,6 +26,12 @@
 <label>Sort <select id="sort"><option value="created">Date</option><option value="charged">Tokens</option><option value="user_id">User</option><option value="provider">Provider</option></select></label>
 </section>
 <p id="status" role="status"></p>
+<section id="acquisition" hidden>
+<h2>Provider setup</h2>
+<p>Configuration status is not proof of live quota or authorization.</p>
+<button id="refresh-providers" type="button">Refresh provider status</button>
+<div id="provider-list"></div>
+</section>
 <section id="summary" aria-label="Usage summary"></section>
 <section id="analytics" hidden>
 <h2>Activity</h2>

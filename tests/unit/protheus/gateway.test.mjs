@@ -1,3 +1,4 @@
+import { fileURLToPath } from 'node:url';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { mkdtempSync, rmSync } from 'node:fs';
@@ -413,7 +414,7 @@ test('consistent backup restores the ledger without overwriting an existing file
   const {DatabaseSync}=await import('node:sqlite');
   const run=promisify(execFile);
   const f=fixture();
-  const script=new URL('../../../protheus-gateway/backup.mjs',import.meta.url).pathname;
+  const script=fileURLToPath(new URL('../../../protheus-gateway/backup.mjs',import.meta.url));
   const dest=join(f.dir,'backup.db'), restored=join(f.dir,'restored.db');
   try {
     f.ledger.reserve({id:'backup-request',user:'alice',app:'runium',key:'app-key',provider:'p',model:'m',policy:'auto',tokens:10});

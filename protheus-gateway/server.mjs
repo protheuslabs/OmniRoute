@@ -5,6 +5,7 @@ import { readFile } from 'node:fs/promises';
 import { Ledger, LimitError } from './ledger.mjs';
 import { defaultLimits, validateLimits, periodRange } from './policy.mjs';
 import { validateMoneyLimits } from './money.mjs';
+import { acquisitionStatus } from './acquisition.mjs';
 
 const fail = (status, code) => Object.assign(new Error(code), { status, code });
 const send = (res, status, data) => {
@@ -88,6 +89,10 @@ export function createGateway(config, dependencies = {}) {
       const available = enabledRoutes();
       if (url.pathname === '/v1/models' && req.method === 'GET') {
         return send(res,200,{object:'list',data: config.disabled ? [] : Object.keys(available).map(id => ({id,object:'model',name:id[0].toUpperCase()+id.slice(1)}))});
+      }
+      if (url.pathname === '/admin/acquisition' && req.method === 'GET') {
+        if (!identity.admin || !admins.has(identity.user)) throw fail(403,'admin_required');
+        return send(res,200,{providers:acquisitionStatus(routes,eligible), disabled:!!config.disabled});
       }
       if ((url.pathname === '/usage' || url.pathname === '/admin/usage') && req.method === 'GET') {
         const admin = url.pathname === '/admin/usage';
