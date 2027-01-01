@@ -12,7 +12,7 @@ const {server,ledger} = createGateway({
   database:join(dir,'ledger.db'),
   authUrl:'https://identity.invalid', authPublishableKey:'test-only',
   upstreamUrl, upstreamKey:process.env.TEST_GATEWAY_UPSTREAM_KEY_FILE ? readFileSync(process.env.TEST_GATEWAY_UPSTREAM_KEY_FILE,'utf8').trim() : process.env.TEST_GATEWAY_UPSTREAM_KEY ?? 'local-test',
-  routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,
+  routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,providerPinned:true,inputLimitEnforced:true,maxInputTokens:4096,
     verifiedUntil:Date.now()+3600000,contextTokens:8192,maxOutputTokens:4096,
     provider:'local-test',model,reportedModel:process.env.TEST_GATEWAY_REPORTED_MODEL ?? model}}
 }, {fetch:async (url,options)=>{

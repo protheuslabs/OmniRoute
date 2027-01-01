@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
+import { realpathSync } from 'node:fs';
 
 export const digest = value => createHash('sha256').update(value).digest('hex');
 export const windows = { hour: 3600000, day: 86400000, week: 604800000, month: 2592000000 };
@@ -9,7 +10,7 @@ export class LimitError extends Error {
 }
 export class Ledger {
   constructor(path, limits, now = Date.now) {
-    this.now = now; this.limits = limits;
+    this.now = now; this.limits = limits; this.path = path; this.owner = null;
     this.db = new DatabaseSync(path);
     this.db.exec(`PRAGMA journal_mode=WAL; PRAGMA busy_timeout=5000;
       CREATE TABLE IF NOT EXISTS keys (id TEXT PRIMARY KEY, hash TEXT UNIQUE NOT NULL, app TEXT NOT NULL, expires INTEGER, subject TEXT, admin INTEGER NOT NULL DEFAULT 0, revoked INTEGER NOT NULL DEFAULT 0);
@@ -21,11 +22,29 @@ export class Ledger {
         error TEXT, classification TEXT NOT NULL DEFAULT 'free', estimated_cost REAL, actual_cost REAL);
       CREATE INDEX IF NOT EXISTS requests_created ON requests(created);
       CREATE INDEX IF NOT EXISTS requests_user_created ON requests(user_id,created);
+      CREATE TABLE IF NOT EXISTS route_suspensions (provider TEXT NOT NULL, model TEXT NOT NULL,
+        reason TEXT NOT NULL, created INTEGER NOT NULL, PRIMARY KEY(provider,model));
       CREATE TABLE IF NOT EXISTS attempts (request_id TEXT NOT NULL, number INTEGER NOT NULL, provider TEXT NOT NULL,
         model TEXT NOT NULL, state TEXT NOT NULL, created INTEGER NOT NULL, duration_ms INTEGER,
         PRIMARY KEY(request_id,number));`);
   }
-  close() { this.db.close(); }
+  acquireOwnership() {
+    if (this.owner) throw new Error('Gateway already owns this ledger');
+    const path = this.path === ':memory:' ? ':memory:' : realpathSync(this.path) + '.gateway-lock';
+    const lock = new DatabaseSync(path);
+    try {
+      lock.exec('PRAGMA busy_timeout=0; BEGIN IMMEDIATE');
+      this.owner = lock;
+    } catch (error) {
+      lock.close();
+      throw new Error('Gateway ledger is already owned', {cause:error});
+    }
+  }
+  releaseOwnership() {
+    if (!this.owner) return;
+    try { this.owner.exec('ROLLBACK'); } finally { this.owner.close(); this.owner = null; }
+  }
+  close() { this.releaseOwnership(); this.db.close(); }
   allowances(user) {
     const now = this.now(), result = {};
     for (const [name, ms] of Object.entries(windows)) {
@@ -46,10 +65,20 @@ export class Ledger {
     return this.db.prepare('SELECT id,app,subject,admin FROM keys WHERE hash=? AND revoked=0 AND (expires IS NULL OR expires>?)').get(digest(secret),this.now());
   }
   recover() {
-    // A crashed request may have consumed its entire reservation.
-    const cutoff = this.now() - 600000;
-    this.db.prepare("UPDATE requests SET state='interrupted', error='process_lost', duration_ms=? WHERE state='pending' AND created<?").run(600000,cutoff);
-    this.db.prepare("UPDATE attempts SET state='interrupted' WHERE state='pending' AND request_id IN (SELECT parent_id FROM requests WHERE state='interrupted')").run();
+    // Only the exclusive gateway owner can establish that prior requests stopped.
+    if (!this.owner) throw new Error('Gateway ownership required for recovery');
+    this.db.exec('BEGIN IMMEDIATE');
+    try {
+      const now = this.now();
+      this.db.prepare(`UPDATE attempts SET state='interrupted',
+        duration_ms=coalesce(duration_ms, max(0, ? - created))
+        WHERE state='pending' AND EXISTS (
+          SELECT 1 FROM requests r WHERE r.parent_id=attempts.request_id
+          AND r.attempt_number=attempts.number AND r.state='pending'
+        )`).run(now);
+      this.db.prepare("UPDATE requests SET state='interrupted', error='process_lost', duration_ms=max(0, ? - created) WHERE state='pending'").run(now);
+      this.db.exec('COMMIT');
+    } catch (error) { this.db.exec('ROLLBACK'); throw error; }
   }
   reserve(r) {
     const now = this.now();
@@ -58,6 +87,8 @@ export class Ledger {
       if (this.db.prepare('SELECT 1 FROM requests WHERE id=?').get(r.id)) throw new LimitError('duplicate_request');
       const key = this.db.prepare('SELECT 1 FROM keys WHERE id=? AND app=? AND revoked=0 AND (expires IS NULL OR expires>?)').get(r.key,r.app,now);
       if (!key) throw new LimitError('key_revoked');
+      if (this.db.prepare('SELECT 1 FROM route_suspensions WHERE provider=? AND model=?').get(r.provider,r.model))
+        throw new LimitError('route_suspended');
       const dimensions = { user:r.user, app:r.app, provider:r.provider, model:r.model, key:r.key, platform:'all' };
       for (const [scope, value] of Object.entries(dimensions)) {
         const policy = this.limits[scope];
@@ -94,6 +125,11 @@ export class Ledger {
           measured ? result.input : null,measured ? result.output : null, Number.isSafeInteger(result.cached) && result.cached >= 0 ? result.cached : null,
           typeof result.actualModel === 'string' ? result.actualModel.slice(0,200) : null, result.duration,result.firstToken ?? null,result.error ?? null,measured ? null : null,id);
       this.db.prepare('UPDATE attempts SET state=?,duration_ms=? WHERE request_id=? AND number=?').run(result.state,result.duration,row.parent_id,row.attempt_number);
+      if (result.error === 'provider_exceeded_verified_bound' ||
+          (measured && result.input + result.output > row.reserved)) {
+        this.db.prepare('INSERT OR IGNORE INTO route_suspensions(provider,model,reason,created) VALUES(?,?,?,?)')
+          .run(row.provider,row.model,'provider_exceeded_verified_bound',this.now());
+      }
       this.db.exec('COMMIT');
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }

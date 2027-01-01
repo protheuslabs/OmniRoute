@@ -32,6 +32,8 @@ export function createGateway(config, dependencies = {}) {
   const upstream = trustedUrl(config.upstreamUrl, true);
   const routes = config.routes ?? {};
   const admins = new Set(config.adminIds ?? []);
+  ledger.acquireOwnership();
+  try { ledger.recover(); } catch (error) { ledger.releaseOwnership(); throw error; }
   const authenticate = async req => {
     const bearer = /^Bearer ([^\s]{32,})$/.exec(req.headers.authorization ?? '')?.[1];
     const key = bearer && ledger.authenticate(bearer);
@@ -48,6 +50,8 @@ export function createGateway(config, dependencies = {}) {
     return { user:user.id, app:key.app, key:key.id, admin:!!key.admin };
   };
   const eligible = r => r && r.approved === true && r.freeOnlyEnforced === true && r.streaming === true &&
+    r.providerPinned === true && r.inputLimitEnforced === true &&
+    Number.isSafeInteger(r.maxInputTokens) && r.maxInputTokens > 0 &&
     Number.isSafeInteger(r.verifiedUntil) && r.verifiedUntil > Date.now() &&
     Number.isSafeInteger(r.contextTokens) && r.contextTokens > 0 &&
     Number.isSafeInteger(r.maxOutputTokens) && r.maxOutputTokens > 0 &&
@@ -57,7 +61,7 @@ export function createGateway(config, dependencies = {}) {
     ['auto','low','medium','high'].includes(policy) && eligible(r)));
   const server = createServer(async (req,res) => {
     res.setHeader('cache-control','no-store');
-    let reservation, start, firstToken, result = {}, controller, timer;
+    let reservation, start, firstToken, result = {}, controller, timer, failure;
     try {
       const url = new URL(req.url,'http://localhost');
       const assets = { '/dashboard': ['dashboard.html','text/html'], '/dashboard.css': ['dashboard.css','text/css'], '/dashboard.js': ['dashboard.js','text/javascript'] };
@@ -98,11 +102,10 @@ export function createGateway(config, dependencies = {}) {
       if (!Number.isSafeInteger(max) || max < 1 || max > 8192) throw fail(400,'invalid_output_limit');
       const id = b.request_id ?? randomUUID();
       if (typeof id !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(id)) throw fail(400,'invalid_request_id');
-      // UTF-8 byte count plus framing is a conservative reservation, not measured tokens.
-      const tokens = Buffer.byteLength(JSON.stringify(b.messages)) + 256 + 32*b.messages.length + max;
-      const inputBound = Buffer.byteLength(JSON.stringify(b.messages)) + 256 + 32*b.messages.length;
+      // Reserve the full externally enforced input bound. Character counts and
+      // tokenizer estimates cannot establish a hard quota guarantee.
       const candidates = [primary,...(Array.isArray(primary.fallbacks) ? primary.fallbacks : [])]
-        .filter(r => eligible(r) && max <= r.maxOutputTokens && inputBound + max <= r.contextTokens).slice(0,3);
+        .filter(r => eligible(r) && max <= r.maxOutputTokens && r.maxInputTokens + max <= r.contextTokens).slice(0,3);
       if (!candidates.length) throw fail(400,'context_or_output_limit');
       controller = new AbortController();
       res.on('close', () => { if (!res.writableEnded) controller.abort(); });
@@ -111,7 +114,7 @@ export function createGateway(config, dependencies = {}) {
       for (let index=0; index<candidates.length; index++) {
         route = candidates[index];
         const attemptId = index ? randomUUID() : id;
-        ledger.reserve({id:attemptId,parent:id,attempt:index+1,...identity,provider:route.provider,model:route.model,policy:b.model,tokens});
+        ledger.reserve({id:attemptId,parent:id,attempt:index+1,...identity,provider:route.provider,model:route.model,policy:b.model,tokens:route.maxInputTokens + max});
         reservation = attemptId; start = Date.now();
         try {
           upstreamResponse = await fetcher(upstream + '/v1/chat/completions', {
@@ -175,6 +178,7 @@ export function createGateway(config, dependencies = {}) {
         if (!modelVerified || !Number.isSafeInteger(result.input) || result.input < 0 ||
             !Number.isSafeInteger(result.output) || result.output < 0 ||
             !Number.isSafeInteger(result.input + result.output)) throw fail(502,'missing_verified_usage');
+        if (result.input > route.maxInputTokens || result.output > max) throw fail(502,'provider_exceeded_verified_bound');
       } finally { await reader.cancel().catch(()=>{}); reader.releaseLock(); }
       result.state='success';
       // Publish the completion marker only after the durable ledger commit.
@@ -184,17 +188,23 @@ export function createGateway(config, dependencies = {}) {
     } catch (error) {
       result.state = controller?.signal.aborted ? 'interrupted' : 'failed';
       result.error = error.code ?? 'upstream_or_storage_error';
-      if (res.headersSent) res.destroy();
-      else if (!res.destroyed) send(res,error.status ?? (error instanceof LimitError ? 429 : 503),{error:result.error});
+      failure = {status:error.status ?? (error instanceof LimitError ? 429 : 503), code:result.error};
     } finally {
       clearTimeout(timer);
       if (reservation) {
         try { ledger.finish(reservation,{...result,duration:Date.now()-start,firstToken}); }
-        catch { res.destroy(); return; }
+        catch {
+          if (res.headersSent) { res.destroy(); return; }
+          failure = {status:503,code:'ledger_unavailable'};
+        }
       }
-      if (!res.writableEnded && !res.destroyed) res.end();
+      if (failure) {
+        if (res.headersSent) res.destroy();
+        else if (!res.destroyed) send(res,failure.status,{error:failure.code});
+      } else if (!res.writableEnded && !res.destroyed) res.end();
     }
   });
+  server.once('close', () => ledger.releaseOwnership());
   return {server,ledger};
 }
 
@@ -202,7 +212,6 @@ if (process.argv[1] && import.meta.url === new URL('file:'+process.argv[1]).href
   const config = JSON.parse(process.env.PROTHEUS_GATEWAY_CONFIG ?? '{}');
   if (!config.database || !config.authUrl || !config.authPublishableKey || !config.upstreamUrl || !config.upstreamKey) throw new Error('Gateway configuration required');
   const {server,ledger} = createGateway(config);
-  ledger.recover();
   server.listen(config.port ?? 43129, config.host ?? '127.0.0.1');
   const stop = () => server.close(() => { ledger.close(); process.exit(0); });
   process.on('SIGTERM',stop); process.on('SIGINT',stop);
