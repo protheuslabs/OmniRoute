@@ -62,3 +62,13 @@ provider pinning and hard token bounds at dispatch, test real identity and
 revocation, establish retention/deletion and backups, exercise monitoring and
 rollback, and obtain security acceptance and owner approval. Keep shared
 inference disabled until these gates pass.
+
+## Dependency review
+
+A production-dependency npm audit of the fork lockfile reported one high
+severity package, `ws` 8.23.3, for
+[decompression denial of service](https://github.com/advisories/GHSA-8862-65x6-997w)
+and [frame parsing denial of service](https://github.com/advisories/GHSA-25qv-j4h4-x525).
+The lockfile and manifest now select 8.23.4. A repeat
+`npm audit --omit=dev` reported zero known vulnerabilities at review time.
+This audit does not scan the separately pinned upstream container image.
