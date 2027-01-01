@@ -80,14 +80,15 @@ export function createGateway(config, dependencies = {}) {
           range = periodRange(url.searchParams.get('period') ?? 'today',url.searchParams.get('timezone') ?? 'UTC',Date.now(),
             [Number(url.searchParams.get('from')),Number(url.searchParams.get('to'))]);
         } catch { throw fail(400,'invalid_range'); }
-        const rows = ledger.rows(admin ? null : identity.user,...range);
+        const rows = ledger.rows(admin ? null : identity.user,...range,admin ? null : identity.app);
         return send(res,200,{range,timezone:url.searchParams.get('timezone') ?? 'UTC',rows:rows.slice(0,10000),truncated:rows.length>10000,
-          summary:ledger.summary(admin ? null : identity.user,...range),limits:ledger.limits.user,allowances:ledger.allowances(identity.user),
+          summary:ledger.summary(admin ? null : identity.user,...range,admin ? null : identity.app),limits:ledger.limits.user,allowances:ledger.allowances(identity.user),
           ...(admin ? {registeredInferenceUsers:ledger.users()} : {})});
       }
       if (url.pathname !== '/v1/chat/completions' || req.method !== 'POST') throw fail(404,'not_found');
       if (config.disabled) throw fail(503,'platform_disabled');
       const b = await body(req);
+      if (!b || typeof b !== 'object' || Array.isArray(b)) throw fail(400,'invalid_request');
       const primary = available[b.model];
       if (!primary || !Object.hasOwn(available,b.model)) throw fail(503,'no_authorized_free_route');
       if (b.tools || b.response_format) throw fail(400,'unsupported_capability');
@@ -133,41 +134,58 @@ export function createGateway(config, dependencies = {}) {
       if (!upstreamResponse?.body) throw fail(502,'upstream_failed');
       res.writeHead(200,{'content-type':'text/event-stream','cache-control':'no-store','x-request-id':id,'x-accel-buffering':'no'});
       const reader = upstreamResponse.body.getReader(), decoder = new TextDecoder();
-      let buffer = '', doneFrame = false;
+      let buffer = '', doneFrame = false, modelVerified = false;
       const consume = frame => {
         const data = frame.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
+        if (doneFrame) throw fail(502,'data_after_done');
         if (data === '[DONE]') { doneFrame = true; return; }
         if (!data) return;
         const parsed = JSON.parse(data);
-        if (parsed.choices?.some(c => c.delta?.content) && !firstToken) firstToken = Date.now()-start;
+        if (parsed.choices?.some(c => c.delta?.content) && firstToken === undefined) firstToken = Date.now()-start;
+        if (!modelVerified && typeof parsed.model !== 'string') throw fail(502,'missing_routed_model');
         if (typeof parsed.model === 'string') {
           result.actualModel = parsed.model;
-          if (parsed.model !== route.model) throw fail(502,'unexpected_routed_model');
+          if (parsed.model !== (route.reportedModel ?? route.model)) throw fail(502,'unexpected_routed_model');
+          modelVerified = true;
         }
         if (parsed.usage) {
           result.input = parsed.usage.prompt_tokens; result.output = parsed.usage.completion_tokens;
           result.cached = parsed.usage.prompt_tokens_details?.cached_tokens;
         }
+        return 'data: '+data+'\n\n';
       };
       try {
         for (;;) {
           const part = await reader.read();
           if (part.done) break;
-          buffer += decoder.decode(part.value,{stream:true}).replace(/\r\n/g,'\n');
+          buffer += decoder.decode(part.value,{stream:true});
           if (buffer.length > 1048576) throw fail(502,'oversized_stream');
           let boundary;
-          while ((boundary=buffer.indexOf('\n\n')) >= 0) {
-            const frame=buffer.slice(0,boundary); buffer=buffer.slice(boundary+2); consume(frame);
+          // Normalize complete frames after buffering so CRLF split across chunks is safe.
+          while ((boundary=buffer.search(/\r?\n\r?\n/)) >= 0) {
+            const separator = buffer.slice(boundary).match(/^\r?\n\r?\n/)[0];
+            const frame=buffer.slice(0,boundary).replace(/\r\n/g,'\n');
+            buffer=buffer.slice(boundary+separator.length);
+            const output = consume(frame);
+            if (output && !res.write(output)) await once(res,'drain',{signal:controller.signal});
           }
-          if (!res.write(part.value)) await once(res,'drain',{signal:controller.signal});
         }
-        if (!doneFrame) throw fail(502,'incomplete_stream');
+        buffer += decoder.decode();
+        if (!doneFrame || buffer.trim()) throw fail(502,'incomplete_stream');
+        if (!modelVerified || !Number.isSafeInteger(result.input) || result.input < 0 ||
+            !Number.isSafeInteger(result.output) || result.output < 0 ||
+            !Number.isSafeInteger(result.input + result.output)) throw fail(502,'missing_verified_usage');
       } finally { await reader.cancel().catch(()=>{}); reader.releaseLock(); }
       result.state='success';
+      // Publish the completion marker only after the durable ledger commit.
+      ledger.finish(reservation,{...result,duration:Date.now()-start,firstToken});
+      reservation = undefined;
+      res.write('data: [DONE]\n\n');
     } catch (error) {
       result.state = controller?.signal.aborted ? 'interrupted' : 'failed';
       result.error = error.code ?? 'upstream_or_storage_error';
-      if (!res.headersSent && !res.destroyed) send(res,error.status ?? (error instanceof LimitError ? 429 : 503),{error:result.error});
+      if (res.headersSent) res.destroy();
+      else if (!res.destroyed) send(res,error.status ?? (error instanceof LimitError ? 429 : 503),{error:result.error});
     } finally {
       clearTimeout(timer);
       if (reservation) {

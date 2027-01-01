@@ -52,7 +52,7 @@ test('gateway authenticates, isolates usage and never dispatches disabled routes
       return new Response(JSON.stringify({id:token}),{status:token==='invalid'?401:200});
     }
     dispatches++;
-    return new Response('data: {"choices":[{"delta":{"content":"hello"}}]}\n\ndata: {"usage":{"prompt_tokens":4,"completion_tokens":2}}\n\ndata: [DONE]\n\n');
+    return new Response('data: {"model":"test/model","choices":[{"delta":{"content":"hello"}}]}\n\ndata: {"usage":{"prompt_tokens":4,"completion_tokens":2}}\n\ndata: [DONE]\n\n');
   };
   const {server}=createGateway({database:'unused',authUrl:'https://auth.example',authPublishableKey:'public',
     upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',adminIds:['admin'],
@@ -83,7 +83,7 @@ test('fallback is restricted to approved routes and attempts remain linked',asyn
     ledger:f.ledger,fetch:async(url)=>{
       if(url.endsWith('/auth/v1/user')) return new Response('{"id":"alice"}');
       if(++calls===1) return new Response('',{status:429});
-      return new Response('data: {"model":"second/model","choices":[{"delta":{"content":"ok"}}]}\n\ndata: [DONE]\n\n');
+      return new Response('data: {"model":"second/model","choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"usage":{"prompt_tokens":2,"completion_tokens":1}}\n\ndata: [DONE]\n\n');
     }
   });
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
@@ -98,4 +98,109 @@ test('fallback is restricted to approved routes and attempts remain linked',asyn
     assert.deepEqual(rows.map(r=>r.attempt_number).sort(),[1,2]);
     assert.equal(rows.filter(r=>r.state==='success').length,1);
   } finally { await new Promise(resolve=>server.close(resolve)); f.close(); }
+});
+
+test('stream validates fragmented frames before forwarding and commits before completion',async()=>{
+  const f=fixture();
+  const route={approved:true,freeOnlyEnforced:true,streaming:true,verifiedUntil:Date.now()+60000,contextTokens:100000,maxOutputTokens:8192,provider:'local',model:'local/model'};
+  let mode='valid';
+  const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',routes:{auto:route}},{
+    ledger:f.ledger,fetch:async url=>{
+      if(url.endsWith('/auth/v1/user')) return new Response('{"id":"alice"}');
+      const frames=mode==='valid'
+        ? ['data: {"model":"local/model","choices":[{"delta":{"content":"ok"}}]}\r','\n\r','\ndata: {"usage":{"prompt_tokens":2,"completion_tokens":1}}\n\ndata: [DONE]\n\n']
+        : ['data: {"model":"paid/model","choices":[{"delta":{"content":"secret"}}]}\n\ndata: [DONE]\n\n'];
+      return new Response(new ReadableStream({start(c){for(const frame of frames)c.enqueue(new TextEncoder().encode(frame));c.close();}}));
+    }
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base='http://127.0.0.1:'+server.address().port;
+  const post=()=>fetch(base+'/v1/chat/completions',{method:'POST',headers:{authorization:'Bearer '+f.key,'x-omniroute-user-token':'alice'},body:JSON.stringify({model:'auto',messages:[{role:'user',content:'test'}],max_tokens:10})});
+  try {
+    const good=await post();
+    assert.match(await good.text(),/\[DONE\]/);
+    assert.equal(f.ledger.rows('alice',0,Date.now()+1000)[0].state,'success');
+    mode='bad';
+    await assert.rejects(async()=>{const bad=await post(); await bad.text();});
+    const rows=f.ledger.rows('alice',0,Date.now()+1000);
+    assert.equal(rows.filter(r=>r.state==='failed').length,1);
+    assert.equal(rows.find(r=>r.state==='failed').error,'unexpected_routed_model');
+  } finally { await new Promise(resolve=>server.close(resolve)); f.close(); }
+});
+
+test('separate SQLite connections serialize concurrent quota reservations',async()=>{
+  const {Worker}=await import('node:worker_threads');
+  const f=fixture();
+  const gate=new SharedArrayBuffer(4);
+  const moduleUrl=new URL('../../protheus-gateway/ledger.mjs',import.meta.url).href;
+  const policyUrl=new URL('../../protheus-gateway/policy.mjs',import.meta.url).href;
+  const code=`
+    const {workerData,parentPort}=require('node:worker_threads');
+    (async()=>{
+      const {Ledger}=await import(workerData.moduleUrl);
+      const {defaultLimits}=await import(workerData.policyUrl);
+      const limits=structuredClone(defaultLimits); limits.user.concurrent=1;
+      const ledger=new Ledger(workerData.path,limits);
+      parentPort.postMessage('ready');
+      Atomics.wait(new Int32Array(workerData.gate),0,0);
+      try {
+        ledger.reserve({id:workerData.id,user:'alice',app:'runium',key:'app-key',provider:'local',model:'m',policy:'auto',tokens:100});
+        parentPort.postMessage('reserved');
+      } catch(error) {parentPort.postMessage(error.code);}
+      finally {ledger.close();}
+    })().catch(error=>{throw error;});
+  `;
+  const workers=[];
+  try {
+    const ready=[],results=[];
+    for(let i=0;i<6;i++){
+      const worker=new Worker(code,{eval:true,workerData:{moduleUrl,policyUrl,path:join(f.dir,'ledger.db'),gate,id:'request-'+i}});
+      workers.push(worker);
+      let readyResolve,resultResolve;
+      ready.push(new Promise(resolve=>readyResolve=resolve));
+      results.push(new Promise(resolve=>resultResolve=resolve));
+      worker.on('message',message=>message==='ready'?readyResolve():resultResolve(message));
+      worker.on('error',error=>{throw error;});
+    }
+    await Promise.all(ready);
+    Atomics.store(new Int32Array(gate),0,1); Atomics.notify(new Int32Array(gate),0);
+    const outcomes=await Promise.all(results);
+    assert.equal(outcomes.filter(x=>x==='reserved').length,1);
+    assert.equal(outcomes.filter(x=>x==='user_concurrency').length,5);
+  } finally {await Promise.all(workers.map(w=>w.terminate())); f.close();}
+});
+
+test('usage queries isolate records by application as well as user',()=>{
+  const f=fixture();
+  try {
+    f.ledger.issueKey('other-key','b'.repeat(48),'other');
+    const request={user:'alice',provider:'p',model:'m',policy:'auto',tokens:10};
+    f.ledger.reserve({...request,id:'one',app:'runium',key:'app-key'});
+    f.ledger.finish('one',{state:'success',input:1,output:1,duration:1});
+    f.ledger.reserve({...request,id:'two',app:'other',key:'other-key'});
+    f.ledger.finish('two',{state:'success',input:1,output:1,duration:1});
+    assert.equal(f.ledger.rows('alice',0,Date.now()+1000,'runium').length,1);
+    assert.equal(f.ledger.summary('alice',0,Date.now()+1000,'runium').totals.requests,1);
+  } finally {f.close();}
+});
+
+test('reported model aliases are explicit and exact',async()=>{
+  const f=fixture();
+  const {server}=createGateway({authUrl:'https://auth.example',authPublishableKey:'public',
+    upstreamUrl:'http://127.0.0.1:1234',upstreamKey:'private',
+    routes:{auto:{approved:true,freeOnlyEnforced:true,streaming:true,verifiedUntil:Date.now()+60000,
+      contextTokens:100000,maxOutputTokens:8192,provider:'local',model:'ollama/model',reportedModel:'model'}}},{
+    ledger:f.ledger,fetch:async url=>url.endsWith('/auth/v1/user')
+      ? new Response('{"id":"alice"}')
+      : new Response('data: {"model":"model","choices":[{"delta":{"content":"ok"}}]}\n\ndata: {"usage":{"prompt_tokens":2,"completion_tokens":1}}\n\ndata: [DONE]\n\n')
+  });
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  try {
+    const response=await fetch('http://127.0.0.1:'+server.address().port+'/v1/chat/completions',{
+      method:'POST',headers:{authorization:'Bearer '+f.key,'x-omniroute-user-token':'alice'},
+      body:JSON.stringify({model:'auto',messages:[{role:'user',content:'test'}],max_tokens:10})
+    });
+    assert.ok((await response.text()).includes('[DONE]'));
+    assert.equal(f.ledger.rows('alice',0,Date.now()+1000)[0].actual_model,'model');
+  } finally {await new Promise(resolve=>server.close(resolve));f.close();}
 });

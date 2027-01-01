@@ -88,7 +88,7 @@ export class Ledger {
     try {
       const row = this.db.prepare("SELECT * FROM requests WHERE id=? AND state='pending'").get(id);
       if (!row) throw new Error('Request not pending');
-      const measured = Number.isSafeInteger(result.input) && result.input >= 0 && Number.isSafeInteger(result.output) && result.output >= 0;
+      const measured = Number.isSafeInteger(result.input) && result.input >= 0 && Number.isSafeInteger(result.output) && result.output >= 0 && Number.isSafeInteger(result.input + result.output);
       this.db.prepare("UPDATE requests SET state=?, usage_source=?, charged=?, input_tokens=?, output_tokens=?, cached_tokens=?, actual_model=?, duration_ms=?, first_token_ms=?, error=?, actual_cost=? WHERE id=?")
         .run(result.state,measured ? 'provider_reported' : 'reserved',measured ? result.input+result.output : row.reserved,
           measured ? result.input : null,measured ? result.output : null, Number.isSafeInteger(result.cached) && result.cached >= 0 ? result.cached : null,
@@ -97,13 +97,13 @@ export class Ledger {
       this.db.exec('COMMIT');
     } catch (e) { this.db.exec('ROLLBACK'); throw e; }
   }
-  rows(user, from, to) {
-    const sql = 'SELECT id,parent_id,attempt_number,user_id,app_id,key_id,provider,model,policy,created,reserved,charged,state,usage_source,input_tokens,output_tokens,cached_tokens,actual_model,duration_ms,first_token_ms,error,classification,estimated_cost,actual_cost FROM requests WHERE created>=? AND created<?' + (user ? ' AND user_id=?' : '') + ' ORDER BY created DESC LIMIT 10001';
-    return this.db.prepare(sql).all(...(user ? [from,to,user] : [from,to]));
+  rows(user, from, to, app = null) {
+    const sql = 'SELECT id,parent_id,attempt_number,user_id,app_id,key_id,provider,model,policy,created,reserved,charged,state,usage_source,input_tokens,output_tokens,cached_tokens,actual_model,duration_ms,first_token_ms,error,classification,estimated_cost,actual_cost FROM requests WHERE created>=? AND created<?' + (user ? ' AND user_id=?' : '') + (app ? ' AND app_id=?' : '') + ' ORDER BY created DESC LIMIT 10001';
+    return this.db.prepare(sql).all(...(user ? [from,to,user] : [from,to]), ...(app ? [app] : []));
   }
-  summary(user, from, to) {
-    const filter = 'created>=? AND created<?' + (user ? ' AND user_id=?' : '');
-    const args = user ? [from,to,user] : [from,to];
+  summary(user, from, to, app = null) {
+    const filter = 'created>=? AND created<?' + (user ? ' AND user_id=?' : '') + (app ? ' AND app_id=?' : '');
+    const args = [...(user ? [from,to,user] : [from,to]), ...(app ? [app] : [])];
     const totals = this.db.prepare(`SELECT count(*) requests, coalesce(sum(charged),0) tokens, count(DISTINCT user_id) activeUsers, sum(state='success') successes, sum(state!='success' AND state!='pending') failures, avg(duration_ms) averageDurationMs FROM requests WHERE ` + filter).get(...args);
     const providers = this.db.prepare('SELECT provider,model,count(*) requests,sum(charged) tokens FROM requests WHERE ' + filter + ' GROUP BY provider,model').all(...args);
     return {totals,providers};
