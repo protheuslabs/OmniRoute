@@ -1,0 +1,18 @@
+# Local evaluation only. Never expose the OmniRoute dashboard to the public.
+services:
+  omniroute:
+    image: cheaperinference/omniroute@sha256:8ec985a2da33731839d8c19810cc19736aee9907ef3869800e167918c090aded
+    ports:
+      - "127.0.0.1:20128:20128"
+    environment:
+      DATA_DIR: /app/data
+      REQUIRE_API_KEY: "true"
+      NEXT_TELEMETRY_DISABLED: "1"
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    volumes:
+      - evaluation-data:/app/data
+volumes:
+  evaluation-data:
